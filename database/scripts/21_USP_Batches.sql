@@ -1,0 +1,638 @@
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.USP_CreateBatch
+    @producerId INT,
+    @baseProductId INT,
+    @deliveryPointId INT,
+    @batchName NVARCHAR(150),
+    @description NVARCHAR(MAX),
+    @minimumGoal INT,
+    @deadline DATETIME,
+    @packages NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @nowUtc DATETIME = GETUTCDATE();
+    DECLARE @normalizedBatchName NVARCHAR(150) = LTRIM(RTRIM(COALESCE(@batchName, N'')));
+    DECLARE @normalizedDescription NVARCHAR(MAX) = LTRIM(RTRIM(COALESCE(@description, N'')));
+    DECLARE @initialTranCount INT = @@TRANCOUNT;
+
+    IF @normalizedBatchName = N''
+        OR @normalizedDescription = N''
+        OR @minimumGoal IS NULL
+        OR @minimumGoal < 1
+    BEGIN
+        THROW 50201, N'Completa el nombre, la descripción y una meta mínima válida para el lote.', 1;
+    END;
+
+    IF @deadline IS NULL
+        OR @deadline <= @nowUtc
+    BEGIN
+        THROW 50201, N'La fecha límite del lote debe ser posterior a la fecha actual.', 1;
+    END;
+
+    IF @packages IS NULL
+        OR ISJSON(@packages, ARRAY) <> 1
+    BEGIN
+        THROW 50201, N'Debes incluir al menos un paquete cerrado válido para publicar el lote.', 1;
+    END;
+
+    DECLARE @parsedPackages TABLE (
+        PackageName NVARCHAR(150),
+        Content NVARCHAR(MAX),
+        Price DECIMAL(18, 2),
+        AvailableQuantity INT
+    );
+
+    INSERT INTO @parsedPackages (
+        PackageName,
+        Content,
+        Price,
+        AvailableQuantity
+    )
+    SELECT
+        LTRIM(RTRIM(COALESCE(PackageName, LegacyName, N''))),
+        LTRIM(RTRIM(COALESCE(Content, N''))),
+        TRY_CONVERT(DECIMAL(18, 2), Price),
+        TRY_CONVERT(INT, COALESCE(AvailableQuantity, LegacyQuantity))
+    FROM OPENJSON(@packages)
+    WITH (
+        PackageName NVARCHAR(150) N'$.packageName',
+        LegacyName NVARCHAR(150) N'$.name',
+        Content NVARCHAR(MAX) N'$.content',
+        Price NVARCHAR(50) N'$.price',
+        AvailableQuantity NVARCHAR(50) N'$.availableQuantity',
+        LegacyQuantity NVARCHAR(50) N'$.quantity'
+    );
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM @parsedPackages
+    )
+    BEGIN
+        THROW 50201, N'El lote debe incluir al menos un paquete cerrado válido.', 1;
+    END;
+
+    IF EXISTS (
+        SELECT 1
+        FROM @parsedPackages
+        WHERE PackageName = N''
+            OR Content = N''
+            OR Price IS NULL
+            OR Price <= 0
+            OR AvailableQuantity IS NULL
+            OR AvailableQuantity <= 0
+    )
+    BEGIN
+        THROW 50201, N'Todos los paquetes deben tener nombre, contenido, precio mayor a cero y cantidad disponible mayor a cero.', 1;
+    END;
+
+    IF EXISTS (
+        SELECT 1
+        FROM @parsedPackages
+        GROUP BY UPPER(PackageName) COLLATE Latin1_General_100_CI_AI
+        HAVING COUNT(*) > 1
+    )
+    BEGIN
+        THROW 50201, N'Cada paquete del lote debe tener un nombre diferente.', 1;
+    END;
+
+    IF (
+        SELECT SUM(CONVERT(BIGINT, AvailableQuantity))
+        FROM @parsedPackages
+    ) < @minimumGoal
+    BEGIN
+        THROW 50201, N'El inventario total de los paquetes no alcanza para cubrir la meta mínima del lote.', 1;
+    END;
+
+    BEGIN TRY
+        IF @initialTranCount = 0
+        BEGIN
+            BEGIN TRANSACTION;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION USP_CreateBatch_Save;
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM dbo.[User] WITH (UPDLOCK, HOLDLOCK)
+            WHERE Id = @producerId
+                AND RoleId = 2
+                AND IsVerified = 1
+        )
+        BEGIN
+            THROW 50202, N'Necesitas una cuenta de productor verificada para publicar lotes.', 1;
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM dbo.BaseProduct WITH (UPDLOCK, HOLDLOCK)
+            WHERE Id = @baseProductId
+                AND ProducerId = @producerId
+                AND IsActive = 1
+        )
+        BEGIN
+            THROW 50202, N'El producto base debe estar activo y pertenecer a tu cuenta.', 1;
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM dbo.DeliveryPoint WITH (UPDLOCK, HOLDLOCK)
+            WHERE Id = @deliveryPointId
+                AND IsActive = 1
+        )
+        BEGIN
+            THROW 50203, N'El punto de entrega seleccionado no existe o no está activo.', 1;
+        END;
+
+        INSERT INTO dbo.Batch (
+            BaseProductId,
+            ProducerId,
+            DeliveryPointId,
+            BatchName,
+            Description,
+            MinimumGoal,
+            Deadline,
+            Status,
+            PublicationDate
+        )
+        VALUES (
+            @baseProductId,
+            @producerId,
+            @deliveryPointId,
+            @normalizedBatchName,
+            @normalizedDescription,
+            @minimumGoal,
+            @deadline,
+            N'Active',
+            @nowUtc
+        );
+
+        DECLARE @batchId INT = CONVERT(INT, SCOPE_IDENTITY());
+
+        INSERT INTO dbo.Package (
+            BatchId,
+            PackageName,
+            Content,
+            Price,
+            AvailableQuantity
+        )
+        SELECT
+            @batchId,
+            PackageName,
+            Content,
+            Price,
+            AvailableQuantity
+        FROM @parsedPackages;
+
+        IF @initialTranCount = 0
+        BEGIN
+            COMMIT TRANSACTION;
+        END;
+
+        SELECT @batchId AS BatchId;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() = -1
+        BEGIN
+            ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            IF @initialTranCount = 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+            END
+            ELSE
+            BEGIN
+                ROLLBACK TRANSACTION USP_CreateBatch_Save;
+            END;
+        END;
+
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.USP_GetActiveBatches
+    @categoryId INT = NULL,
+    @search NVARCHAR(150) = NULL,
+    @deliveryPointId INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @nowUtc DATETIME = GETUTCDATE();
+    DECLARE @normalizedSearch NVARCHAR(150) = NULLIF(LTRIM(RTRIM(@search)), N'');
+
+    SELECT
+        b.Id AS BatchId,
+        b.BatchName,
+        b.Description,
+        b.MinimumGoal,
+        ISNULL(sold.SoldQuantity, 0) AS SoldQuantity,
+        CAST(
+            CASE
+                WHEN b.MinimumGoal IS NULL OR b.MinimumGoal <= 0 THEN 0.00
+                ELSE ROUND(
+                    (CAST(ISNULL(sold.SoldQuantity, 0) AS DECIMAL(18, 2)) * 100.00)
+                    / NULLIF(CAST(b.MinimumGoal AS DECIMAL(18, 2)), 0.00),
+                    2
+                )
+            END
+            AS DECIMAL(10, 2)
+        ) AS GoalPercentage,
+        ISNULL(pkg.TotalAvailableQuantity, 0) AS TotalAvailableQuantity,
+        ISNULL(pkg.PackageCount, 0) AS PackageCount,
+        pkg.MinPackagePrice,
+        b.Deadline,
+        b.Status,
+        b.PublicationDate,
+        bp.Id AS BaseProductId,
+        bp.Name AS BaseProductName,
+        bp.ShortDescription AS BaseProductShortDescription,
+        bp.ImageUrl AS BaseProductImageUrl,
+        bp.MeasurementUnit,
+        pc.Id AS CategoryId,
+        pc.Name AS CategoryName,
+        u.Id AS ProducerId,
+        LTRIM(RTRIM(CONCAT(u.FirstName, N' ', u.PaternalLastName, N' ', COALESCE(u.MaternalLastName, N'')))) AS ProducerName,
+        dp.Id AS DeliveryPointId,
+        dp.Name AS DeliveryPointName,
+        dp.City AS DeliveryPointCity,
+        dp.Neighborhood AS DeliveryPointNeighborhood
+    FROM dbo.Batch AS b
+    INNER JOIN dbo.BaseProduct AS bp
+        ON bp.Id = b.BaseProductId
+    INNER JOIN dbo.ProductCategory AS pc
+        ON pc.Id = bp.CategoryId
+    INNER JOIN dbo.[User] AS u
+        ON u.Id = b.ProducerId
+    INNER JOIN dbo.DeliveryPoint AS dp
+        ON dp.Id = b.DeliveryPointId
+    OUTER APPLY (
+        SELECT
+            SUM(p.AvailableQuantity) AS TotalAvailableQuantity,
+            COUNT(p.Id) AS PackageCount,
+            MIN(p.Price) AS MinPackagePrice
+        FROM dbo.Package AS p
+        WHERE p.BatchId = b.Id
+    ) AS pkg
+    OUTER APPLY (
+        SELECT
+            SUM(od.Quantity) AS SoldQuantity
+        FROM dbo.[Order] AS o
+        INNER JOIN dbo.OrderDetail AS od
+            ON od.OrderId = o.Id
+        WHERE o.BatchId = b.Id
+            AND UPPER(LTRIM(RTRIM(o.PaymentStatus))) IN (
+                N'PAID',
+                N'PAGADO',
+                N'COMPLETED',
+                N'COMPLETADO',
+                N'CONFIRMED',
+                N'CONFIRMADO'
+            )
+    ) AS sold
+    WHERE b.Status = N'Active'
+        AND b.Deadline > @nowUtc
+        AND bp.IsActive = 1
+        AND dp.IsActive = 1
+        AND (
+            @categoryId IS NULL
+            OR bp.CategoryId = @categoryId
+            OR pc.ParentCategoryId = @categoryId
+        )
+        AND (
+            @deliveryPointId IS NULL
+            OR b.DeliveryPointId = @deliveryPointId
+        )
+        AND (
+            @normalizedSearch IS NULL
+            OR b.BatchName LIKE N'%' + @normalizedSearch + N'%'
+            OR b.Description LIKE N'%' + @normalizedSearch + N'%'
+            OR bp.Name LIKE N'%' + @normalizedSearch + N'%'
+            OR bp.ShortDescription LIKE N'%' + @normalizedSearch + N'%'
+        )
+    ORDER BY
+        b.Deadline ASC,
+        b.PublicationDate DESC
+    OPTION (RECOMPILE);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.USP_GetBatchById
+    @batchId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @nowUtc DATETIME = GETUTCDATE();
+
+    IF @batchId IS NULL
+        OR @batchId <= 0
+    BEGIN
+        THROW 50210, N'El identificador del lote no es válido.', 1;
+    END;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM dbo.Batch AS b
+        INNER JOIN dbo.BaseProduct AS bp
+            ON bp.Id = b.BaseProductId
+        INNER JOIN dbo.DeliveryPoint AS dp
+            ON dp.Id = b.DeliveryPointId
+        WHERE b.Id = @batchId
+            AND b.Status = N'Active'
+            AND b.Deadline > @nowUtc
+            AND bp.IsActive = 1
+            AND dp.IsActive = 1
+    )
+    BEGIN
+        THROW 50211, N'El lote solicitado no existe o ya no está disponible.', 1;
+    END;
+
+    SELECT
+        b.Id AS BatchId,
+        b.BatchName,
+        b.Description,
+        b.MinimumGoal,
+        ISNULL(sold.SoldQuantity, 0) AS SoldQuantity,
+        CAST(
+            CASE
+                WHEN b.MinimumGoal IS NULL OR b.MinimumGoal <= 0 THEN 0.00
+                ELSE ROUND(
+                    (CAST(ISNULL(sold.SoldQuantity, 0) AS DECIMAL(18, 2)) * 100.00)
+                    / NULLIF(CAST(b.MinimumGoal AS DECIMAL(18, 2)), 0.00),
+                    2
+                )
+            END
+            AS DECIMAL(10, 2)
+        ) AS GoalPercentage,
+        ISNULL(pkg.TotalAvailableQuantity, 0) AS TotalAvailableQuantity,
+        b.Deadline,
+        b.Status,
+        b.PublicationDate,
+        bp.Id AS BaseProductId,
+        bp.Name AS BaseProductName,
+        bp.ShortDescription AS BaseProductShortDescription,
+        bp.ImageUrl AS BaseProductImageUrl,
+        bp.MeasurementUnit,
+        pc.Id AS CategoryId,
+        pc.Name AS CategoryName,
+        u.Id AS ProducerId,
+        LTRIM(RTRIM(CONCAT(u.FirstName, N' ', u.PaternalLastName, N' ', COALESCE(u.MaternalLastName, N'')))) AS ProducerName,
+        u.Locality AS ProducerLocality,
+        dp.Id AS DeliveryPointId,
+        dp.Name AS DeliveryPointName,
+        dp.Street AS DeliveryPointStreet,
+        dp.Number AS DeliveryPointNumber,
+        dp.Neighborhood AS DeliveryPointNeighborhood,
+        dp.City AS DeliveryPointCity,
+        dp.ZipCode AS DeliveryPointZipCode,
+        dp.[References] AS DeliveryPointReferences,
+        dp.BusinessHours AS DeliveryPointBusinessHours,
+        dp.Latitude AS DeliveryPointLatitude,
+        dp.Longitude AS DeliveryPointLongitude
+    FROM dbo.Batch AS b
+    INNER JOIN dbo.BaseProduct AS bp
+        ON bp.Id = b.BaseProductId
+    INNER JOIN dbo.ProductCategory AS pc
+        ON pc.Id = bp.CategoryId
+    INNER JOIN dbo.[User] AS u
+        ON u.Id = b.ProducerId
+    INNER JOIN dbo.DeliveryPoint AS dp
+        ON dp.Id = b.DeliveryPointId
+    OUTER APPLY (
+        SELECT
+            SUM(p.AvailableQuantity) AS TotalAvailableQuantity
+        FROM dbo.Package AS p
+        WHERE p.BatchId = b.Id
+    ) AS pkg
+    OUTER APPLY (
+        SELECT
+            SUM(od.Quantity) AS SoldQuantity
+        FROM dbo.[Order] AS o
+        INNER JOIN dbo.OrderDetail AS od
+            ON od.OrderId = o.Id
+        WHERE o.BatchId = b.Id
+            AND UPPER(LTRIM(RTRIM(o.PaymentStatus))) IN (
+                N'PAID',
+                N'PAGADO',
+                N'COMPLETED',
+                N'COMPLETADO',
+                N'CONFIRMED',
+                N'CONFIRMADO'
+            )
+    ) AS sold
+    WHERE b.Id = @batchId;
+
+    SELECT
+        p.Id AS PackageId,
+        p.BatchId,
+        p.PackageName,
+        p.Content,
+        p.Price,
+        p.AvailableQuantity
+    FROM dbo.Package AS p
+    WHERE p.BatchId = @batchId
+    ORDER BY
+        p.Price ASC,
+        p.Id ASC;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.USP_EvaluateBatchClosing
+    @batchId INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @nowUtc DATETIME = GETUTCDATE();
+    DECLARE @initialTranCount INT = @@TRANCOUNT;
+
+    IF @batchId IS NOT NULL
+        AND @batchId <= 0
+    BEGIN
+        THROW 50212, N'El identificador del lote para evaluar cierre no es válido.', 1;
+    END;
+
+    DECLARE @lockedBatches TABLE (
+        BatchId INT PRIMARY KEY,
+        BatchName NVARCHAR(150),
+        MinimumGoal INT,
+        Deadline DATETIME,
+        CurrentStatus NVARCHAR(50)
+    );
+
+    DECLARE @closingDecisions TABLE (
+        BatchId INT PRIMARY KEY,
+        BatchName NVARCHAR(150),
+        PreviousStatus NVARCHAR(50),
+        NewStatus NVARCHAR(50),
+        MinimumGoal INT,
+        SoldQuantity INT,
+        TotalAvailableQuantity INT
+    );
+
+    BEGIN TRY
+        IF @initialTranCount = 0
+        BEGIN
+            BEGIN TRANSACTION;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION USP_EvaluateBatchClosing_Save;
+        END;
+
+        IF @batchId IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1
+                FROM dbo.Batch WITH (UPDLOCK, HOLDLOCK)
+                WHERE Id = @batchId
+            )
+        BEGIN
+            THROW 50212, N'No se encontró el lote especificado para evaluar su cierre.', 1;
+        END;
+
+        INSERT INTO @lockedBatches (
+            BatchId,
+            BatchName,
+            MinimumGoal,
+            Deadline,
+            CurrentStatus
+        )
+        SELECT
+            b.Id,
+            b.BatchName,
+            b.MinimumGoal,
+            b.Deadline,
+            b.Status
+        FROM dbo.Batch AS b WITH (UPDLOCK, HOLDLOCK)
+        WHERE b.Status = N'Active'
+            AND (
+                @batchId IS NULL
+                OR b.Id = @batchId
+            );
+
+        ;WITH PackageStock AS (
+            SELECT
+                lb.BatchId,
+                ISNULL(SUM(p.AvailableQuantity), 0) AS TotalAvailableQuantity
+            FROM @lockedBatches AS lb
+            LEFT JOIN dbo.Package AS p WITH (UPDLOCK, HOLDLOCK)
+                ON p.BatchId = lb.BatchId
+            GROUP BY
+                lb.BatchId
+        ),
+        PaidSales AS (
+            SELECT
+                lb.BatchId,
+                ISNULL(SUM(od.Quantity), 0) AS SoldQuantity
+            FROM @lockedBatches AS lb
+            LEFT JOIN dbo.[Order] AS o WITH (UPDLOCK, HOLDLOCK)
+                ON o.BatchId = lb.BatchId
+                AND UPPER(LTRIM(RTRIM(o.PaymentStatus))) IN (
+                    N'PAID',
+                    N'PAGADO',
+                    N'COMPLETED',
+                    N'COMPLETADO',
+                    N'CONFIRMED',
+                    N'CONFIRMADO'
+                )
+            LEFT JOIN dbo.OrderDetail AS od
+                ON od.OrderId = o.Id
+            GROUP BY
+                lb.BatchId
+        )
+        INSERT INTO @closingDecisions (
+            BatchId,
+            BatchName,
+            PreviousStatus,
+            NewStatus,
+            MinimumGoal,
+            SoldQuantity,
+            TotalAvailableQuantity
+        )
+        SELECT
+            lb.BatchId,
+            lb.BatchName,
+            lb.CurrentStatus,
+            CASE
+                WHEN ps.SoldQuantity >= lb.MinimumGoal
+                    AND (lb.Deadline <= @nowUtc OR st.TotalAvailableQuantity <= 0)
+                    THEN N'Confirmed'
+                WHEN lb.Deadline <= @nowUtc
+                    AND ps.SoldQuantity < lb.MinimumGoal
+                    THEN N'Cancelled'
+                ELSE NULL
+            END AS NewStatus,
+            lb.MinimumGoal,
+            ps.SoldQuantity,
+            st.TotalAvailableQuantity
+        FROM @lockedBatches AS lb
+        INNER JOIN PackageStock AS st
+            ON st.BatchId = lb.BatchId
+        INNER JOIN PaidSales AS ps
+            ON ps.BatchId = lb.BatchId;
+
+        UPDATE b
+        SET
+            b.Status = cd.NewStatus
+        FROM dbo.Batch AS b
+        INNER JOIN @closingDecisions AS cd
+            ON cd.BatchId = b.Id
+        WHERE cd.NewStatus IS NOT NULL;
+
+        IF @initialTranCount = 0
+        BEGIN
+            COMMIT TRANSACTION;
+        END;
+
+        SELECT
+            cd.BatchId,
+            cd.BatchName,
+            cd.PreviousStatus,
+            cd.NewStatus,
+            cd.MinimumGoal,
+            cd.SoldQuantity,
+            cd.TotalAvailableQuantity,
+            @nowUtc AS EvaluatedAtUtc
+        FROM @closingDecisions AS cd
+        WHERE cd.NewStatus IS NOT NULL
+        ORDER BY
+            cd.BatchId ASC;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() = -1
+        BEGIN
+            ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            IF @initialTranCount = 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+            END
+            ELSE
+            BEGIN
+                ROLLBACK TRANSACTION USP_EvaluateBatchClosing_Save;
+            END;
+        END;
+
+        THROW;
+    END CATCH;
+END;
+GO
