@@ -9,6 +9,11 @@ namespace Tequio.Infrastructure.Helpers
     /// </summary>
     public static class SqlExceptionMapper
     {
+        /// <summary>
+        /// Maps a SQL Server exception number to its corresponding domain or application exception.
+        /// </summary>
+        /// <param name="exception">The SQL exception thrown by the database provider.</param>
+        /// <returns>A mapped exception with a user-facing Spanish error message.</returns>
         public static Exception Map(SqlException exception)
         {
             return exception.Number switch
@@ -37,6 +42,21 @@ namespace Tequio.Infrastructure.Helpers
                 50022 => new VerificationCodeRateLimitException(ErrorMessages.WaitForOutOfAttemptsCodeToExpire, 900),
                 50023 => new ArgumentException(ErrorMessages.AdminProtectedAuthorizationRequired),
                 50024 => new ArgumentException(ErrorMessages.AdminAuthorizationNotApplicable),
+                50101 => new ArgumentException(ErrorMessages.InvalidDeliveryPointData),
+                50103 => new InvalidOperationException(ErrorMessages.DeliveryPointHasActiveBatches),
+                50104 => new KeyNotFoundException(ErrorMessages.DeliveryPointNotFound),
+                50105 => new ArgumentException(ErrorMessages.InvalidMunicipality),
+                50201 => new ArgumentException(ErrorMessages.InvalidBatchData),
+                50202 => new UnauthorizedAccessException(ErrorMessages.BatchProducerUnauthorized),
+                50203 => new ArgumentException(ErrorMessages.DeliveryPointInactiveOrNotFound),
+                50204 => new ArgumentException(ErrorMessages.InvalidStockReservationData),
+                50205 => new UnauthorizedAccessException(ErrorMessages.VerifiedBuyerRequired),
+                50206 => new InvalidOperationException(ErrorMessages.DuplicateReservationRequest),
+                50207 => new InvalidOperationException(ErrorMessages.BatchNotAvailable),
+                50208 => new InvalidOperationException(ErrorMessages.InsufficientBatchStock),
+                50210 => new ArgumentException(ErrorMessages.InvalidBatchId),
+                50211 => new KeyNotFoundException(ErrorMessages.BatchNotFoundOrUnavailable),
+                50212 => new KeyNotFoundException(ErrorMessages.BatchNotFoundForClosing),
                 _ => new InvalidOperationException(ErrorMessages.DatabaseError)
             };
         }

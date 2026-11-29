@@ -25,7 +25,7 @@
         public const string WaitAMinuteBeforeRequestingNewCode = "Espera un minuto antes de pedir otro código.";
         public const string CodeLimitReachedWaitForExpiration = "Se alcanzó el límite. Espera a que venza el periodo de quince minutos.";
         public const string WaitForOutOfAttemptsCodeToExpire = "Espera a que venza el código actual sin intentos disponibles.";
-        
+
         public const string NegativePageIndex = "El índice de página no puede ser negativo.";
         public const string InvalidPageSize = "El tamaño de página debe ser mayor a cero.";
         public const string PageSizeExceeded = "El tamaño de página no puede exceder los 100 productos.";
@@ -39,5 +39,22 @@
         public const string ProductHasActiveBatches = "No se puede dar de baja el producto porque tiene lotes activos o confirmados.";
 
         public const string UserAlreadyProducer = "El usuario ya cuenta con el rol de productor.";
+
+        public const string InvalidDeliveryPointData = "Los datos del punto de entrega o la paginación no son válidos.";
+        public const string DeliveryPointHasActiveBatches = "El punto de entrega tiene lotes vigentes o no está activo.";
+        public const string DeliveryPointNotFound = "No se encontró el punto de entrega.";
+        public const string InvalidMunicipality = "El municipio especificado no existe o no corresponde a la ciudad.";
+
+        public const string InvalidBatchData = "Verifica los datos, la meta, la fecha límite y los paquetes del lote.";
+        public const string BatchProducerUnauthorized = "Necesitas ser productor verificado y dueño de un producto activo.";
+        public const string DeliveryPointInactiveOrNotFound = "El punto de entrega seleccionado no existe o no está activo.";
+        public const string InvalidStockReservationData = "Selecciona paquetes y cantidades válidos y sin duplicados.";
+        public const string VerifiedBuyerRequired = "Necesitas una cuenta de comprador verificada para apartar paquetes.";
+        public const string DuplicateReservationRequest = "La referencia de solicitud ya se utilizó en otro apartado.";
+        public const string BatchNotAvailable = "El lote seleccionado ya no está disponible.";
+        public const string InsufficientBatchStock = "El inventario disponible no alcanza para los paquetes solicitados.";
+        public const string InvalidBatchId = "El identificador del lote no es válido.";
+        public const string BatchNotFoundOrUnavailable = "El lote solicitado no existe o ya no está disponible.";
+        public const string BatchNotFoundForClosing = "No se encontró el lote especificado para evaluar su cierre.";
     }
 }
