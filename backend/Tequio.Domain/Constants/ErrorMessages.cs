@@ -29,6 +29,8 @@
         public const string NegativePageIndex = "El índice de página no puede ser negativo.";
         public const string InvalidPageSize = "El tamaño de página debe ser mayor a cero.";
         public const string PageSizeExceeded = "El tamaño de página no puede exceder los 100 productos.";
+        public const string NegativePageNumber = "El número de página debe ser mayor o igual a 1.";
+        public const string InvalidPageSizeRange = "El tamaño de página debe estar entre 1 y 100.";
 
         public const string ProducerNotFoundOrUnauthorized = "El usuario especificado no existe o no tiene permisos de productor.";
         public const string CategoryNotFound = "La categoría especificada no existe.";
@@ -37,6 +39,14 @@
         public const string ProductNotFoundOrForbidden = "El producto no existe o no pertenece al productor especificado.";
         public const string ProductAlreadyDeactivated = "El producto ya se encuentra desactivado.";
         public const string ProductHasActiveBatches = "No se puede dar de baja el producto porque tiene lotes activos o confirmados.";
+
+        public const string MustSelectValidBaseProduct = "Debes seleccionar un producto base válido.";
+        public const string InvalidMinimumGoal = "La meta mínima del lote debe ser al menos 1.";
+        public const string InvalidBatchDeadline = "La fecha límite del lote debe ser posterior a la fecha actual.";
+        public const string AtLeastOneClosedPackage = "El lote debe incluir al menos un paquete cerrado válido.";
+        public const string PackageRequirementsNotMet = "Todos los paquetes deben tener nombre, contenido, precio y cantidad mayores a cero.";
+        public const string DuplicatePackageNames = "Cada paquete del lote debe tener un nombre diferente.";
+        public const string BatchInventoryInsufficientForGoal = "El inventario total de los paquetes no alcanza para cubrir la meta mínima del lote.";
 
         public const string UserAlreadyProducer = "El usuario ya cuenta con el rol de productor.";
 
