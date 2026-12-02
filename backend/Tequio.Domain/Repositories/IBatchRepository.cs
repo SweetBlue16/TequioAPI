@@ -48,5 +48,30 @@ namespace Tequio.Domain.Repositories
         Task<BatchClosingResponseDto?> EvaluateBatchClosingAsync(
             int batchId,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Retrieves a paginated list of batches created by a specific producer.
+        /// </summary>
+        /// <param name="producerId">Producer identifier.</param>
+        /// <param name="pageIndex">Zero-based page index.</param>
+        /// <param name="pageSize">Maximum number of batches per page.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The paginated batch summaries and the total count of batches for the producer.</returns>
+        Task<(List<BatchSummaryResponseDto> Batches, int TotalCount)> GetBatchesByProducerAsync(
+            int producerId,
+            int pageIndex,
+            int pageSize,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Cancels an active batch owned by the specified producer if it has no paid or confirmed orders.
+        /// </summary>
+        /// <param name="batchId">Batch identifier to cancel.</param>
+        /// <param name="producerId">Authenticated producer identifier.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        Task CancelBatchAsync(
+            int batchId,
+            int producerId,
+            CancellationToken cancellationToken = default);
     }
 }

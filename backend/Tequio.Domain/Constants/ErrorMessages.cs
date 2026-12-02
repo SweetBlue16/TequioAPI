@@ -66,5 +66,9 @@
         public const string InvalidBatchId = "El identificador del lote no es válido.";
         public const string BatchNotFoundOrUnavailable = "El lote solicitado no existe o ya no está disponible.";
         public const string BatchNotFoundForClosing = "No se encontró el lote especificado para evaluar su cierre.";
+        public const string BatchPageSizeExceeded = "El tamaño de página no puede exceder los 100 lotes.";
+        public const string BatchNotFoundOrForbidden = "El lote no existe o no pertenece al productor especificado.";
+        public const string BatchCannotBeCancelled = "Solo se pueden cancelar lotes que se encuentren activos.";
+        public const string BatchHasPaidOrders = "No se puede cancelar el lote porque ya cuenta con órdenes pagadas o confirmadas.";
     }
 }

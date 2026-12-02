@@ -18,6 +18,12 @@ namespace Tequio.Infrastructure.Repositories
     /// </summary>
     public sealed class BatchRepository : IBatchRepository
     {
+        private const string BatchId = "BatchId";
+        private const string TotalAvailableQuantity = "TotalAvailableQuantity";
+        private const string SoldQuantity = "SoldQuantity";
+        private const string MinimumGoal = "MinimumGoal";
+        private const string BatchName = "BatchName";
+        
         private static readonly JsonSerializerOptions PackageJsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -116,6 +122,56 @@ namespace Tequio.Infrastructure.Repositories
         }
 
         /// <inheritdoc />
+        public async Task<(List<BatchSummaryResponseDto> Batches, int TotalCount)> GetBatchesByProducerAsync(
+            int producerId,
+            int pageIndex,
+            int pageSize,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return await ExecuteWithConnectionAsync(
+                    async connection =>
+                    {
+                        await using DbCommand command = connection.CreateCommand();
+                        command.CommandText = "dbo.USP_GetBatchesByProducer";
+                        command.CommandType = CommandType.StoredProcedure;
+                        command.Parameters.Add(new SqlParameter("@producerId", SqlDbType.Int) { Value = producerId });
+                        command.Parameters.Add(new SqlParameter("@pageIndex", SqlDbType.Int) { Value = pageIndex });
+                        command.Parameters.Add(new SqlParameter("@pageSize", SqlDbType.Int) { Value = pageSize });
+
+                        var totalCountParam = new SqlParameter("@totalCount", SqlDbType.Int)
+                        {
+                            Direction = ParameterDirection.Output
+                        };
+                        command.Parameters.Add(totalCountParam);
+
+                        List<BatchSummaryResponseDto> batches;
+                        await using (DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
+                        {
+                            batches = await MapProducerBatchSummariesAsync(reader, producerId, cancellationToken);
+                        }
+
+                        int totalCount = totalCountParam.Value is null or DBNull
+                            ? 0
+                            : Convert.ToInt32(totalCountParam.Value, CultureInfo.InvariantCulture);
+
+                        return (batches, totalCount);
+                    },
+                    cancellationToken);
+            }
+            catch (SqlException exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Error SQL {ErrorNumber} al consultar lotes del productor {ProducerId}.",
+                    exception.Number,
+                    producerId);
+                throw SqlExceptionMapper.Map(exception);
+            }
+        }
+
+        /// <inheritdoc />
         public async Task<BatchDetailResponseDto?> GetBatchByIdAsync(
             int batchId,
             CancellationToken cancellationToken = default)
@@ -189,6 +245,39 @@ namespace Tequio.Infrastructure.Repositories
             }
         }
 
+        /// <inheritdoc />
+        public async Task CancelBatchAsync(
+            int batchId,
+            int producerId,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await ExecuteWithConnectionAsync(
+                    async connection =>
+                    {
+                        await using DbCommand command = connection.CreateCommand();
+                        command.CommandText = "dbo.USP_CancelBatch";
+                        command.CommandType = CommandType.StoredProcedure;
+                        command.Parameters.Add(new SqlParameter("@batchId", SqlDbType.Int) { Value = batchId });
+                        command.Parameters.Add(new SqlParameter("@producerId", SqlDbType.Int) { Value = producerId });
+
+                        return await command.ExecuteNonQueryAsync(cancellationToken);
+                    },
+                    cancellationToken);
+            }
+            catch (SqlException exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Error SQL {ErrorNumber} al cancelar el lote {BatchId} del productor {ProducerId}.",
+                    exception.Number,
+                    batchId,
+                    producerId);
+                throw SqlExceptionMapper.Map(exception);
+            }
+        }
+
         /// <summary>
         /// Builds the SQL parameters required by USP_CreateBatch.
         /// </summary>
@@ -226,13 +315,13 @@ namespace Tequio.Infrastructure.Repositories
 
                 batches.Add(new BatchSummaryResponseDto
                 {
-                    BatchId = reader.GetInt32(reader.GetOrdinal("BatchId")),
-                    BatchName = reader.GetString(reader.GetOrdinal("BatchName")),
+                    BatchId = reader.GetInt32(reader.GetOrdinal(BatchId)),
+                    BatchName = reader.GetString(reader.GetOrdinal(BatchName)),
                     Description = reader.GetString(reader.GetOrdinal("Description")),
-                    MinimumGoal = reader.GetInt32(reader.GetOrdinal("MinimumGoal")),
-                    SoldQuantity = reader.GetInt32(reader.GetOrdinal("SoldQuantity")),
+                    MinimumGoal = reader.GetInt32(reader.GetOrdinal(MinimumGoal)),
+                    SoldQuantity = reader.GetInt32(reader.GetOrdinal(SoldQuantity)),
                     GoalPercentage = reader.GetDecimal(reader.GetOrdinal("GoalPercentage")),
-                    TotalAvailableQuantity = reader.GetInt32(reader.GetOrdinal("TotalAvailableQuantity")),
+                    TotalAvailableQuantity = reader.GetInt32(reader.GetOrdinal(TotalAvailableQuantity)),
                     PackageCount = reader.GetInt32(reader.GetOrdinal("PackageCount")),
                     MinPackagePrice = reader.IsDBNull(minPriceOrdinal) ? null : reader.GetDecimal(minPriceOrdinal),
                     Deadline = reader.GetDateTime(reader.GetOrdinal("Deadline")),
@@ -247,6 +336,47 @@ namespace Tequio.Infrastructure.Repositories
                     CategoryName = reader.GetString(reader.GetOrdinal("CategoryName")),
                     ProducerId = reader.GetInt32(reader.GetOrdinal("ProducerId")),
                     ProducerName = reader.GetString(reader.GetOrdinal("ProducerName")),
+                    DeliveryPointId = reader.GetInt32(reader.GetOrdinal("DeliveryPointId")),
+                    DeliveryPointName = reader.GetString(reader.GetOrdinal("DeliveryPointName")),
+                    DeliveryPointCity = reader.GetString(reader.GetOrdinal("DeliveryPointCity")),
+                    DeliveryPointNeighborhood = reader.GetString(reader.GetOrdinal("DeliveryPointNeighborhood"))
+                });
+            }
+
+            return batches;
+        }
+
+        private static async Task<List<BatchSummaryResponseDto>> MapProducerBatchSummariesAsync(
+            DbDataReader reader,
+            int producerId,
+            CancellationToken cancellationToken)
+        {
+            var batches = new List<BatchSummaryResponseDto>();
+
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                int imageUrlOrdinal = reader.GetOrdinal("BaseProductImageUrl");
+                int minPriceOrdinal = reader.GetOrdinal("MinPackagePrice");
+
+                batches.Add(new BatchSummaryResponseDto
+                {
+                    BatchId = reader.GetInt32(reader.GetOrdinal(BatchId)),
+                    BatchName = reader.GetString(reader.GetOrdinal(BatchName)),
+                    Description = reader.GetString(reader.GetOrdinal("Description")),
+                    MinimumGoal = reader.GetInt32(reader.GetOrdinal(MinimumGoal)),
+                    SoldQuantity = reader.GetInt32(reader.GetOrdinal(SoldQuantity)),
+                    GoalPercentage = reader.GetDecimal(reader.GetOrdinal("GoalPercentage")),
+                    TotalAvailableQuantity = reader.GetInt32(reader.GetOrdinal(TotalAvailableQuantity)),
+                    PackageCount = reader.GetInt32(reader.GetOrdinal("PackageCount")),
+                    MinPackagePrice = reader.IsDBNull(minPriceOrdinal) ? null : reader.GetDecimal(minPriceOrdinal),
+                    Deadline = reader.GetDateTime(reader.GetOrdinal("Deadline")),
+                    Status = reader.GetString(reader.GetOrdinal("Status")),
+                    PublicationDate = reader.GetDateTime(reader.GetOrdinal("PublicationDate")),
+                    BaseProductId = reader.GetInt32(reader.GetOrdinal("BaseProductId")),
+                    BaseProductName = reader.GetString(reader.GetOrdinal("BaseProductName")),
+                    BaseProductImageUrl = reader.IsDBNull(imageUrlOrdinal) ? null : reader.GetString(imageUrlOrdinal),
+                    MeasurementUnit = reader.GetString(reader.GetOrdinal("MeasurementUnit")),
+                    ProducerId = producerId,
                     DeliveryPointId = reader.GetInt32(reader.GetOrdinal("DeliveryPointId")),
                     DeliveryPointName = reader.GetString(reader.GetOrdinal("DeliveryPointName")),
                     DeliveryPointCity = reader.GetString(reader.GetOrdinal("DeliveryPointCity")),
@@ -275,13 +405,13 @@ namespace Tequio.Infrastructure.Repositories
 
             return new BatchDetailResponseDto
             {
-                BatchId = reader.GetInt32(reader.GetOrdinal("BatchId")),
-                BatchName = reader.GetString(reader.GetOrdinal("BatchName")),
+                BatchId = reader.GetInt32(reader.GetOrdinal(BatchId)),
+                BatchName = reader.GetString(reader.GetOrdinal(BatchName)),
                 Description = reader.GetString(reader.GetOrdinal("Description")),
-                MinimumGoal = reader.GetInt32(reader.GetOrdinal("MinimumGoal")),
-                SoldQuantity = reader.GetInt32(reader.GetOrdinal("SoldQuantity")),
+                MinimumGoal = reader.GetInt32(reader.GetOrdinal(MinimumGoal)),
+                SoldQuantity = reader.GetInt32(reader.GetOrdinal(SoldQuantity)),
                 GoalPercentage = reader.GetDecimal(reader.GetOrdinal("GoalPercentage")),
-                TotalAvailableQuantity = reader.GetInt32(reader.GetOrdinal("TotalAvailableQuantity")),
+                TotalAvailableQuantity = reader.GetInt32(reader.GetOrdinal(TotalAvailableQuantity)),
                 Deadline = reader.GetDateTime(reader.GetOrdinal("Deadline")),
                 Status = reader.GetString(reader.GetOrdinal("Status")),
                 PublicationDate = reader.GetDateTime(reader.GetOrdinal("PublicationDate")),
@@ -323,7 +453,7 @@ namespace Tequio.Infrastructure.Repositories
                 packages.Add(new BatchPackageResponseDto
                 {
                     PackageId = reader.GetInt32(reader.GetOrdinal("PackageId")),
-                    BatchId = reader.GetInt32(reader.GetOrdinal("BatchId")),
+                    BatchId = reader.GetInt32(reader.GetOrdinal(BatchId)),
                     PackageName = reader.GetString(reader.GetOrdinal("PackageName")),
                     Content = reader.GetString(reader.GetOrdinal("Content")),
                     Price = reader.GetDecimal(reader.GetOrdinal("Price")),
@@ -348,13 +478,13 @@ namespace Tequio.Infrastructure.Repositories
 
             return new BatchClosingResponseDto
             {
-                BatchId = reader.GetInt32(reader.GetOrdinal("BatchId")),
-                BatchName = reader.GetString(reader.GetOrdinal("BatchName")),
+                BatchId = reader.GetInt32(reader.GetOrdinal(BatchId)),
+                BatchName = reader.GetString(reader.GetOrdinal(BatchName)),
                 PreviousStatus = reader.GetString(reader.GetOrdinal("PreviousStatus")),
                 NewStatus = reader.GetString(reader.GetOrdinal("NewStatus")),
-                MinimumGoal = reader.GetInt32(reader.GetOrdinal("MinimumGoal")),
-                SoldQuantity = reader.GetInt32(reader.GetOrdinal("SoldQuantity")),
-                TotalAvailableQuantity = reader.GetInt32(reader.GetOrdinal("TotalAvailableQuantity")),
+                MinimumGoal = reader.GetInt32(reader.GetOrdinal(MinimumGoal)),
+                SoldQuantity = reader.GetInt32(reader.GetOrdinal(SoldQuantity)),
+                TotalAvailableQuantity = reader.GetInt32(reader.GetOrdinal(TotalAvailableQuantity)),
                 EvaluatedAtUtc = reader.GetDateTime(reader.GetOrdinal("EvaluatedAtUtc")),
                 StatusChanged = true
             };

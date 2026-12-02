@@ -1,0 +1,932 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Tequio.Domain.Dtos;
+using Tequio.Infrastructure.Models;
+using Tequio.Infrastructure.Repositories;
+using Xunit;
+
+namespace Tequio.Tests.Repositories;
+
+[Collection("DatabaseCollection")]
+public class BatchRepositoryTest(DatabaseFixture fixture)
+{
+    #region CreateBatchAsync
+
+    [Fact]
+    public async Task TestCreateBatchWithValidDataShouldInsertBatchAndPackagesAndReturnNewId()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var repository = CreateRepository(context);
+
+        var request = new CreateBatchRequestDto
+        {
+            BaseProductId = product.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            BatchName = "  Lote Café Primavera  ",
+            Description = "  Cosecha recién tostada  ",
+            MinimumGoal = 5,
+            Deadline = DateTime.UtcNow.AddDays(5),
+            Packages =
+            [
+                new CreateBatchPackageDto
+                {
+                    PackageName = "Bolsa 500g",
+                    Content = "500g de café en grano",
+                    Price = 180.00m,
+                    AvailableQuantity = 10
+                }
+            ]
+        };
+
+        var newBatchId = await repository.CreateBatchAsync(producer.Id, request);
+
+        await using var assertContext = fixture.CreateDbContext();
+        var createdBatch = await assertContext.Batches.FindAsync(newBatchId);
+        var packageCount = await assertContext.Packages.CountAsync(p => p.BatchId == newBatchId);
+
+        Assert.True(newBatchId > 0);
+        Assert.NotNull(createdBatch);
+        Assert.Equal(
+            new { BatchName = "Lote Café Primavera", Status = "Active", PackageCount = 1 },
+            new { createdBatch.BatchName, createdBatch.Status, PackageCount = packageCount });
+    }
+
+    [Fact]
+    public async Task TestCreateBatchWhenProducerIsUnauthorizedShouldThrowUnauthorizedAccessException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var buyer = await SeedUserAsync(context, roleId: 1, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var repository = CreateRepository(context);
+
+        var request = new CreateBatchRequestDto
+        {
+            BaseProductId = product.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            BatchName = "Lote No Autorizado",
+            Description = "Descripción",
+            MinimumGoal = 5,
+            Deadline = DateTime.UtcNow.AddDays(5),
+            Packages =
+            [
+                new CreateBatchPackageDto
+                {
+                    PackageName = "Paquete 1",
+                    Content = "Contenido",
+                    Price = 100.00m,
+                    AvailableQuantity = 10
+                }
+            ]
+        };
+
+        // Raises ;THROW 50202
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => repository.CreateBatchAsync(buyer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestCreateBatchWhenCancellationRequestedShouldThrowOperationCanceledException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var request = new CreateBatchRequestDto
+        {
+            BaseProductId = 1,
+            DeliveryPointId = 1,
+            BatchName = "Lote Cancelado",
+            Description = "Descripción",
+            MinimumGoal = 5,
+            Deadline = DateTime.UtcNow.AddDays(5),
+            Packages = []
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.CreateBatchAsync(producerId: 1, request, cts.Token));
+    }
+    
+    [Fact]
+    public async Task TestCreateBatchWithInvalidDataShouldThrowArgumentException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var repository = CreateRepository(context);
+
+        var request = new CreateBatchRequestDto
+        {
+            BaseProductId = product.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            BatchName = "Lote Meta Inalcanzable",
+            Description = "Inventario menor a la meta mínima",
+            MinimumGoal = 20,
+            Deadline = DateTime.UtcNow.AddDays(5),
+            Packages =
+            [
+                new CreateBatchPackageDto
+                {
+                    PackageName = "Paquete Chico",
+                    Content = "Contenido",
+                    Price = 100.00m,
+                    AvailableQuantity = 5
+                }
+            ]
+        };
+
+        // Raises ;THROW 50201
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.CreateBatchAsync(producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestCreateBatchWhenBaseProductIsNotOwnedByProducerShouldThrowUnauthorizedAccessException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var owner = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var otherProducer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, owner.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var repository = CreateRepository(context);
+
+        var request = new CreateBatchRequestDto
+        {
+            BaseProductId = product.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            BatchName = "Lote Producto Ajeno",
+            Description = "Descripción",
+            MinimumGoal = 5,
+            Deadline = DateTime.UtcNow.AddDays(5),
+            Packages =
+            [
+                new CreateBatchPackageDto
+                {
+                    PackageName = "Paquete 1",
+                    Content = "Contenido",
+                    Price = 100.00m,
+                    AvailableQuantity = 10
+                }
+            ]
+        };
+
+        // Raises ;THROW 50202 -> SqlExceptionMapper.Map
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => repository.CreateBatchAsync(otherProducer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestCreateBatchWhenDeliveryPointDoesNotExistShouldThrowArgumentException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var repository = CreateRepository(context);
+
+        var request = new CreateBatchRequestDto
+        {
+            BaseProductId = product.Id,
+            DeliveryPointId = 999999,
+            BatchName = "Lote Sin Punto",
+            Description = "Descripción",
+            MinimumGoal = 5,
+            Deadline = DateTime.UtcNow.AddDays(5),
+            Packages =
+            [
+                new CreateBatchPackageDto
+                {
+                    PackageName = "Paquete 1",
+                    Content = "Contenido",
+                    Price = 100.00m,
+                    AvailableQuantity = 10
+                }
+            ]
+        };
+
+        // Raises ;THROW 50203 -> SqlExceptionMapper.Map
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.CreateBatchAsync(producer.Id, request));
+    }
+
+    #endregion
+
+    #region GetActiveBatchesAsync
+
+    [Fact]
+    public async Task TestGetActiveBatchesWithFiltersAndPopulatedFieldsShouldReturnMatchingBatchSummary()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id, imageUrl: "https://cdn.tequio.com/cafe.jpg");
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var uniqueSearch = $"MielUnica_{Guid.NewGuid():N}"[..18];
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId =  producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            BatchName = uniqueSearch
+        });
+        await SeedPackageAsync(context, batch.Id, price: 120.50m, availableQuantity: 8);
+
+        var repository = CreateRepository(context);
+        var filter = new BatchQueryFilterDto
+        {
+            CategoryId = category.Id,
+            Search = $"  {uniqueSearch}  ",
+            DeliveryPointId = deliveryPoint.Id
+        };
+
+        var results = await repository.GetActiveBatchesAsync(filter);
+
+        var item = Assert.Single(results);
+        Assert.Equal(
+            new
+            {
+                BatchId = batch.Id,
+                BaseProductImageUrl = product.ImageUrl,
+                MinPackagePrice = (decimal?)120.50m,
+                TotalAvailableQuantity = 8,
+                PackageCount = 1
+            },
+            new
+            {
+                item.BatchId,
+                item.BaseProductImageUrl,
+                item.MinPackagePrice,
+                item.TotalAvailableQuantity,
+                item.PackageCount
+            });
+    }
+
+    [Fact]
+    public async Task TestGetActiveBatchesWithNullFiltersAndNullOptionalColumnsShouldMapNulls()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id, imageUrl: null);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId =  producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+        });
+        var repository = CreateRepository(context);
+
+        var results = await repository.GetActiveBatchesAsync(new BatchQueryFilterDto
+        {
+            CategoryId = null,
+            Search = "   ",
+            DeliveryPointId = null
+        });
+
+        var item = results.SingleOrDefault(b => b.BatchId == batch.Id);
+        Assert.NotNull(item);
+        Assert.Equal(
+            new { BaseProductImageUrl = (string?)null, MinPackagePrice = (decimal?)null, PackageCount = 0 },
+            new { item.BaseProductImageUrl, item.MinPackagePrice, item.PackageCount });
+    }
+
+    [Fact]
+    public async Task TestGetActiveBatchesWhenSqlExceptionOccursShouldThrowMappedException()
+    {
+        await using var brokenContext = CreateBrokenContext();
+        var repository = CreateRepository(brokenContext);
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => repository.GetActiveBatchesAsync(new BatchQueryFilterDto()));
+    }
+
+    [Fact]
+    public async Task TestGetActiveBatchesWhenCancellationRequestedShouldThrowOperationCanceledException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.GetActiveBatchesAsync(new BatchQueryFilterDto(), cts.Token));
+    }
+
+    #endregion
+
+    #region GetBatchByIdAsync
+
+    [Fact]
+    public async Task TestGetBatchByIdWhenBatchExistsWithOptionalFieldsAndPackagesShouldReturnFullDetail()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true, locality: "Coatepec");
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id, imageUrl: "https://cdn.tequio.com/prod.jpg");
+        var deliveryPoint = await SeedDeliveryPointAsync(context, references: "Frente al parque");
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+        });
+        var package = await SeedPackageAsync(context, batch.Id, price: 95.00m, availableQuantity: 15);
+        var repository = CreateRepository(context);
+
+        var detail = await repository.GetBatchByIdAsync(batch.Id);
+
+        Assert.NotNull(detail);
+        Assert.Equal(
+            new
+            {
+                BatchId = batch.Id,
+                BaseProductImageUrl = product.ImageUrl,
+                ProducerLocality = producer.Locality,
+                DeliveryPointReferences = deliveryPoint.References
+            },
+            new
+            {
+                detail.BatchId,
+                detail.BaseProductImageUrl,
+                detail.ProducerLocality,
+                detail.DeliveryPointReferences
+            });
+        Assert.Equal(package.Id, Assert.Single(detail.Packages).PackageId);
+    }
+
+    [Fact]
+    public async Task TestGetBatchByIdWhenOptionalFieldsAreNullShouldReturnDetailWithNulls()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true, locality: null);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id, imageUrl: null);
+        var deliveryPoint = await SeedDeliveryPointAsync(context, references: null);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+        var repository = CreateRepository(context);
+
+        var detail = await repository.GetBatchByIdAsync(batch.Id);
+
+        Assert.NotNull(detail);
+        Assert.Equal(
+            new
+            {
+                BaseProductImageUrl = (string?)null,
+                ProducerLocality = (string?)null,
+                DeliveryPointReferences = (string?)null
+            },
+            new
+            {
+                detail.BaseProductImageUrl,
+                detail.ProducerLocality,
+                detail.DeliveryPointReferences
+            });
+        Assert.Empty(detail.Packages);
+    }
+
+    [Fact]
+    public async Task TestGetBatchByIdWhenBatchDoesNotExistShouldThrowKeyNotFoundException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+
+        // Raises ;THROW 50211
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            () => repository.GetBatchByIdAsync(batchId: 999999));
+    }
+
+    [Fact]
+    public async Task TestGetBatchByIdWhenCancellationRequestedShouldThrowOperationCanceledException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.GetBatchByIdAsync(batchId: 1, cts.Token));
+    }
+    
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task TestGetBatchByIdWithInvalidBatchIdShouldThrowArgumentException(int invalidBatchId)
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+
+        // Raises ;THROW 50210
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.GetBatchByIdAsync(invalidBatchId));
+    }
+
+    #endregion
+
+    #region EvaluateBatchClosingAsync
+
+    [Fact]
+    public async Task TestEvaluateBatchClosingWhenBatchDeadlineExpiredShouldReturnClosingResult()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var expiredBatch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            Deadline = DateTime.UtcNow.AddDays(-1),
+            Status = "Active"
+        });
+        var repository = CreateRepository(context);
+
+        var result = await repository.EvaluateBatchClosingAsync(expiredBatch.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(
+            new { BatchId = expiredBatch.Id, PreviousStatus = "Active", StatusChanged = true },
+            new { result.BatchId, result.PreviousStatus, result.StatusChanged });
+        Assert.NotEqual("Active", result.NewStatus);
+    }
+
+    [Fact]
+    public async Task TestEvaluateBatchClosingWhenBatchIsStillOpenShouldReturnNull()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var activeBatch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            Deadline = DateTime.UtcNow.AddDays(5),
+            Status = "Active"
+        });
+        await SeedPackageAsync(context, activeBatch.Id, price: 100.00m, availableQuantity: 10);
+
+        var repository = CreateRepository(context);
+
+        var result = await repository.EvaluateBatchClosingAsync(activeBatch.Id);
+
+        Assert.Null(result);
+    }
+
+    [Theory]
+    [InlineData(0)]       // ;THROW 50212 (@batchId <= 0)
+    [InlineData(999999)]  // ;THROW 50212 (Batch not found)
+    public async Task TestEvaluateBatchClosingWithInvalidOrNonExistentBatchIdShouldThrowKeyNotFoundException(int batchId)
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            () => repository.EvaluateBatchClosingAsync(batchId));
+    }
+
+    [Fact]
+    public async Task TestEvaluateBatchClosingWhenCancellationRequestedShouldThrowOperationCanceledException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.EvaluateBatchClosingAsync(batchId: 1, cts.Token));
+    }
+
+    #endregion
+
+    #region GetBatchesByProducerAsync
+
+    [Fact]
+    public async Task TestGetBatchesByProducerWhenBatchesExistShouldReturnPaginatedBatchesAndTotalCount()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var productWithImage = await SeedBaseProductAsync(context, producer.Id, category.Id, imageUrl: "https://cdn.tequio.com/img.jpg");
+        var productWithoutImage = await SeedBaseProductAsync(context, producer.Id, category.Id, imageUrl: null);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+
+        await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = productWithImage.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            PublicationDate = DateTime.UtcNow.AddDays(-3)
+        });
+        var middle = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = productWithoutImage.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            PublicationDate = DateTime.UtcNow.AddDays(-2)
+        });
+        var newest = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = productWithImage.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            PublicationDate = DateTime.UtcNow.AddDays(-1)
+        });
+        await SeedPackageAsync(context, newest.Id, price: 210.00m, availableQuantity: 5);
+
+        var repository = CreateRepository(context);
+
+        var (batches, totalCount) = await repository.GetBatchesByProducerAsync(producer.Id, pageIndex: 0, pageSize: 2);
+
+        Assert.Equal(3, totalCount);
+        Assert.Equal(
+            [
+                new { BatchId = newest.Id, BaseProductImageUrl = productWithImage.ImageUrl, MinPackagePrice = (decimal?)210.00m },
+                new { BatchId = middle.Id, BaseProductImageUrl = (string?)null, MinPackagePrice = (decimal?)null }
+            ],
+            batches.Select(b => new { b.BatchId, b.BaseProductImageUrl, b.MinPackagePrice }).ToArray());
+    }
+
+    [Fact]
+    public async Task TestGetBatchesByProducerWhenProducerHasNoBatchesShouldReturnEmptyListAndZeroTotal()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var repository = CreateRepository(context);
+
+        var (batches, totalCount) = await repository.GetBatchesByProducerAsync(producer.Id, pageIndex: 0, pageSize: 10);
+
+        Assert.Equal(0, totalCount);
+        Assert.Empty(batches);
+    }
+
+    [Theory]
+    [InlineData(-1, 10)]  // ;THROW 50213
+    [InlineData(0, 0)]    // ;THROW 50214
+    [InlineData(0, 101)]  // ;THROW 50215
+    public async Task TestGetBatchesByProducerWithInvalidPaginationShouldThrowArgumentException(int pageIndex, int pageSize)
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.GetBatchesByProducerAsync(producerId: 1, pageIndex, pageSize));
+    }
+
+    [Fact]
+    public async Task TestGetBatchesByProducerWhenConnectionIsAlreadyOpenShouldKeepConnectionOpen()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var repository = CreateRepository(context);
+
+        // Covers branch shouldCloseConnection == false at ExecuteWithConnectionAsync
+        await context.Database.OpenConnectionAsync();
+
+        var (_, totalCount) = await repository.GetBatchesByProducerAsync(producer.Id, pageIndex: 0, pageSize: 10);
+
+        Assert.Equal(0, totalCount);
+        Assert.Equal(ConnectionState.Open, context.Database.GetDbConnection().State);
+    }
+
+    [Fact]
+    public async Task TestGetBatchesByProducerWhenCancellationRequestedShouldThrowOperationCanceledException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.GetBatchesByProducerAsync(producerId: 1, pageIndex: 0, pageSize: 10, cts.Token));
+    }
+
+    #endregion
+
+    #region CancelBatchAsync
+
+    [Fact]
+    public async Task TestCancelBatchWhenBatchIsActiveAndHasNoPaidOrdersShouldSetStatusCancelled()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            Status = "Active"
+        });
+        var repository = CreateRepository(context);
+
+        await repository.CancelBatchAsync(batch.Id, producer.Id);
+
+        await using var assertContext = fixture.CreateDbContext();
+        var updatedBatch = await assertContext.Batches.FindAsync(batch.Id);
+        Assert.NotNull(updatedBatch);
+        Assert.Equal("Cancelled", updatedBatch.Status);
+    }
+
+    [Fact]
+    public async Task TestCancelBatchWhenBatchDoesNotBelongToProducerShouldThrowKeyNotFoundException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var owner = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var otherProducer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, owner.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = owner.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            Status = "Active"
+        });
+        var repository = CreateRepository(context);
+
+        // Raises ;THROW 50216
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            () => repository.CancelBatchAsync(batch.Id, otherProducer.Id));
+    }
+
+    [Fact]
+    public async Task TestCancelBatchWhenBatchIsNotActiveShouldThrowInvalidOperationException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId =  product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            Status = "Cancelled"
+        });
+        var repository = CreateRepository(context);
+
+        // Raises ;THROW 50217
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => repository.CancelBatchAsync(batch.Id, producer.Id));
+    }
+
+    [Fact]
+    public async Task TestCancelBatchWhenBatchHasPaidOrderShouldThrowInvalidOperationException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var buyer = await SeedUserAsync(context, roleId: 1, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            Status = "Active"
+        });
+        await SeedOrderAsync(context, buyer.Id, batch.Id, paymentStatus: "Paid");
+        var repository = CreateRepository(context);
+
+        // Raises ;THROW 50218
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => repository.CancelBatchAsync(batch.Id, producer.Id));
+    }
+
+    [Fact]
+    public async Task TestCancelBatchWhenCancellationRequestedShouldThrowOperationCanceledException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.CancelBatchAsync(batchId: 1, producerId: 1, cts.Token));
+    }
+
+    #endregion
+
+    #region Helpers
+
+    private static BatchRepository CreateRepository(TequioDbContext context) =>
+        new(context, NullLogger<BatchRepository>.Instance);
+
+    private TequioDbContext CreateBrokenContext()
+    {
+        var brokenConnectionString = fixture.ConnectionString + ";Initial Catalog=NonExistentDb_Test";
+        var options = new DbContextOptionsBuilder<TequioDbContext>()
+            .UseSqlServer(brokenConnectionString)
+            .Options;
+
+        return new TequioDbContext(options);
+    }
+
+    private static async Task<User> SeedUserAsync(
+        TequioDbContext context,
+        int roleId,
+        bool isVerified,
+        string? locality = "Xalapa")
+    {
+        var uniqueId = Guid.NewGuid().ToString("N")[..8];
+
+        var user = new User
+        {
+            RoleId = roleId,
+            Email = $"batch_{uniqueId}@tequio.com",
+            PasswordHash = "hashed_password_placeholder",
+            FirstName = "Productor",
+            PaternalLastName = "Lote",
+            BirthDate = new DateOnly(1992, 5, 10),
+            Locality = locality,
+            IsVerified = isVerified,
+            RegistrationDate = DateTime.UtcNow
+        };
+
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        return user;
+    }
+
+    private static async Task<ProductCategory> SeedCategoryAsync(TequioDbContext context)
+    {
+        var uniqueId = Guid.NewGuid().ToString("N")[..8];
+
+        var category = new ProductCategory
+        {
+            Name = $"CatLote_{uniqueId}"
+        };
+
+        context.ProductCategories.Add(category);
+        await context.SaveChangesAsync();
+        return category;
+    }
+
+    private static async Task<BaseProduct> SeedBaseProductAsync(
+        TequioDbContext context,
+        int producerId,
+        int categoryId,
+        string? imageUrl = "https://cdn.tequio.com/default.jpg")
+    {
+        var uniqueId = Guid.NewGuid().ToString("N")[..8];
+
+        var product = new BaseProduct
+        {
+            ProducerId = producerId,
+            CategoryId = categoryId,
+            Name = $"Producto_{uniqueId}",
+            ShortDescription = "Descripción corta de prueba",
+            ImageUrl = imageUrl,
+            MeasurementUnit = "kg",
+            IsActive = true
+        };
+
+        context.BaseProducts.Add(product);
+        await context.SaveChangesAsync();
+        return product;
+    }
+
+    private static async Task<DeliveryPoint> SeedDeliveryPointAsync(
+        TequioDbContext context,
+        string? references = "Referencia de prueba")
+    {
+        var uniqueId = Guid.NewGuid().ToString("N")[..8];
+
+        var deliveryPoint = new DeliveryPoint
+        {
+            Name = $"Punto_{uniqueId}",
+            Street = "Calle Principal",
+            Number = "100",
+            City = "Xalapa",
+            MunicipalityId = 1,
+            ZipCode = "91000",
+            Neighborhood = "Centro",
+            References = references,
+            BusinessHours = "09:00-18:00",
+            Latitude = 19.54377000m,
+            Longitude = -96.91018000m,
+            IsActive = true
+        };
+
+        context.DeliveryPoints.Add(deliveryPoint);
+        await context.SaveChangesAsync();
+        return deliveryPoint;
+    }
+
+    private class BatchSeedArguments
+    {
+        public required TequioDbContext Context { get; init; }
+        public required int BaseProductId { get; init; }
+        public required int ProducerId { get; init; }
+        public required int DeliveryPointId { get; init; }
+        public string? BatchName { get; init; }
+        public DateTime? Deadline { get; init; }
+        public string Status { get; init; } = "Active";
+        public DateTime? PublicationDate { get; init; }
+    }
+
+    private static async Task<Batch> SeedBatchAsync(BatchSeedArguments arguments)
+    {
+        var uniqueId = Guid.NewGuid().ToString("N")[..8];
+
+        var batch = new Batch
+        {
+            BaseProductId = arguments.BaseProductId,
+            ProducerId = arguments.ProducerId,
+            DeliveryPointId = arguments.DeliveryPointId,
+            BatchName = arguments.BatchName ?? $"Lote_{uniqueId}",
+            Description = "Descripción del lote de prueba",
+            MinimumGoal = 10,
+            Deadline = arguments.Deadline ?? DateTime.UtcNow.AddDays(7),
+            Status = arguments.Status,
+            PublicationDate = arguments.PublicationDate ?? DateTime.UtcNow
+        };
+
+        arguments.Context.Batches.Add(batch);
+        await arguments.Context.SaveChangesAsync();
+        return batch;
+    }
+
+    private static async Task<Package> SeedPackageAsync(
+        TequioDbContext context,
+        int batchId,
+        decimal price,
+        int availableQuantity)
+    {
+        var uniqueId = Guid.NewGuid().ToString("N")[..8];
+
+        var package = new Package
+        {
+            BatchId = batchId,
+            PackageName = $"Paquete_{uniqueId}",
+            Content = "Contenido de prueba",
+            Price = price,
+            AvailableQuantity = availableQuantity
+        };
+
+        context.Packages.Add(package);
+        await context.SaveChangesAsync();
+        return package;
+    }
+
+    private static async Task SeedOrderAsync(
+        TequioDbContext context,
+        int buyerId,
+        int batchId,
+        string paymentStatus)
+    {
+        var order = new Order
+        {
+            BuyerId = buyerId,
+            BatchId = batchId,
+            TransactionDate = DateTime.UtcNow,
+            TotalPaid = 150.00m,
+            PaymentStatus = paymentStatus,
+            DeliveryStatus = "Pending"
+        };
+
+        context.Orders.Add(order);
+        await context.SaveChangesAsync();
+    }
+
+    #endregion
+}

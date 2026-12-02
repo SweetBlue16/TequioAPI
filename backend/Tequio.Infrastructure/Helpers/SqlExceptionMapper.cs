@@ -57,6 +57,12 @@ namespace Tequio.Infrastructure.Helpers
                 50210 => new ArgumentException(ErrorMessages.InvalidBatchId),
                 50211 => new KeyNotFoundException(ErrorMessages.BatchNotFoundOrUnavailable),
                 50212 => new KeyNotFoundException(ErrorMessages.BatchNotFoundForClosing),
+                50213 => new ArgumentException(ErrorMessages.NegativePageIndex),
+                50214 => new ArgumentException(ErrorMessages.InvalidPageSize),
+                50215 => new ArgumentException(ErrorMessages.BatchPageSizeExceeded),
+                50216 => new KeyNotFoundException(ErrorMessages.BatchNotFoundOrForbidden),
+                50217 => new InvalidOperationException(ErrorMessages.BatchCannotBeCancelled),
+                50218 => new InvalidOperationException(ErrorMessages.BatchHasPaidOrders),
                 _ => new InvalidOperationException(ErrorMessages.DatabaseError)
             };
         }
