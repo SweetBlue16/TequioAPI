@@ -72,5 +72,19 @@
         public const string BatchHasPaidOrders = "No se puede cancelar el lote porque ya cuenta con órdenes pagadas o confirmadas.";
         public const string AdminNotFound = "No se encontró la cuenta de administrador especificada.";
 
+        public const string InvalidOrderData = "Verifica el comprador, el lote y las cantidades de los paquetes.";
+        public const string BuyerNotFound = "Tu cuenta de comprador no se encuentra registrada.";
+        public const string OrderBatchNotAvailable = "El lote seleccionado no existe, ya venció o no está disponible.";
+        public const string OrderPackagesNotInBatch = "Uno o más paquetes seleccionados no pertenecen a este lote.";
+        public const string InsufficientOrderStock = "No hay inventario suficiente para las cantidades elegidas.";
+        public const string InvalidOrderId = "El identificador de la orden no es válido.";
+        public const string OrderNotFound = "No se encontró la orden solicitada.";
+        public const string OrderStockAlreadyReverted = "El inventario de esta orden ya fue revertido anteriormente.";
+        public const string OrderNotPendingForReversion = "Solo se puede revertir el inventario de órdenes pendientes.";
+        public const string InvalidDeliveryValidationData = "Ingresa un código de entrega y productor válidos.";
+        public const string DeliveryCodeNotFound = "El código de entrega no existe o es incorrecto.";
+        public const string DeliveryProducerUnauthorized = "No tienes permiso para validar la entrega de este lote.";
+        public const string DeliveryCodeAlreadyUsed = "Este código de entrega ya fue utilizado anteriormente.";
+        public const string OrderPaymentNotConfirmed = "La orden asociada aún no cuenta con un pago confirmado.";
     }
 }
