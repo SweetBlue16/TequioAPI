@@ -44,7 +44,7 @@ BEGIN
         END
         ELSE
         BEGIN
-            SAVE TRANSACTION USP_ValidatePhysicalDelivery_Save;
+            SAVE TRANSACTION SaveValidateDelivery;
         END;
 
         SELECT
@@ -139,7 +139,7 @@ BEGIN
             END
             ELSE
             BEGIN
-                ROLLBACK TRANSACTION USP_ValidatePhysicalDelivery_Save;
+                ROLLBACK TRANSACTION SaveValidateDelivery;
             END;
         END;
 
