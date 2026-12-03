@@ -25,21 +25,21 @@ BEGIN
         b.BatchName,
         bp.Name AS BaseProductName,
         LTRIM(RTRIM(CONCAT(
-            u.FirstName,
+            u.FirstName COLLATE DATABASE_DEFAULT,
             N' ',
-            u.PaternalLastName,
+            u.PaternalLastName COLLATE DATABASE_DEFAULT,
             N' ',
-            COALESCE(u.MaternalLastName, N'')
+            COALESCE(u.MaternalLastName COLLATE DATABASE_DEFAULT, N'')
         ))) AS ProducerName,
         dp.Name AS DeliveryPointName,
         CONCAT(
-            dp.Street,
+            dp.Street COLLATE DATABASE_DEFAULT,
             N' ',
-            dp.Number,
+            dp.Number COLLATE DATABASE_DEFAULT,
             N', ',
-            dp.Neighborhood,
+            dp.Neighborhood COLLATE DATABASE_DEFAULT,
             N', ',
-            dp.City
+            dp.City COLLATE DATABASE_DEFAULT
         ) AS DeliveryPointAddress,
         o.TransactionDate,
         o.TotalPaid,
