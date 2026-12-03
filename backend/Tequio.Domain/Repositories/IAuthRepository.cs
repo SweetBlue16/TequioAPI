@@ -52,5 +52,19 @@ namespace Tequio.Domain.Repositories
             CancellationToken cancellationToken = default);
 
         Task<bool> UserExistsAsync(string email, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Retrieves all standard administrator accounts from persistent storage.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>Collection of administrator user DTOs.</returns>
+        Task<IEnumerable<AdminUserDto>> GetAdminsAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Deletes a standard administrator account by its identifier.
+        /// </summary>
+        /// <param name="adminId">Unique identifier of the administrator to delete.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        Task DeleteAdminAsync(int adminId, CancellationToken cancellationToken = default);
     }
 }

@@ -164,6 +164,48 @@ public class AuthController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Retrieves all standard administrator accounts for master administrator management.
+    /// </summary>
+    /// <param name="cancellationToken">Token used to cancel the request.</param>
+    /// <returns>List of registered administrators.</returns>
+    [HttpGet("admins")]
+    [Authorize(Roles = "MasterAdmin")]
+    public async Task<IActionResult> GetAdmins(CancellationToken cancellationToken)
+    {
+        int masterAdminId = User.GetUserId();
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("El Administrador Maestro {MasterAdminId} consultó la lista de administradores.", masterAdminId);
+        }
+
+        var admins = await _authService.GetAdminsAsync(cancellationToken);
+        return Ok(admins);
+    }
+
+    /// <summary>
+    /// Deletes a standard administrator account by its identifier.
+    /// </summary>
+    /// <param name="adminId">Unique identifier of the administrator to delete.</param>
+    /// <param name="cancellationToken">Token used to cancel the request.</param>
+    /// <returns>A confirmation message.</returns>
+    [HttpDelete("admins/{adminId:int}")]
+    [Authorize(Roles = "MasterAdmin")]
+    public async Task<IActionResult> DeleteAdmin([FromRoute] int adminId, CancellationToken cancellationToken)
+    {
+        int masterAdminId = User.GetUserId();
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("El Administrador Maestro {MasterAdminId} solicitó eliminar al administrador {AdminId}.", masterAdminId, adminId);
+        }
+
+        await _authService.DeleteAdminAsync(adminId, cancellationToken);
+        return Ok(new
+        {
+            mensaje = "Administrador eliminado exitosamente."
+        });
+    }
+
     [HttpPost("register-admin")]
     [Authorize(Roles = "MasterAdmin")]
     public async Task<IActionResult> RegisterAdmin(

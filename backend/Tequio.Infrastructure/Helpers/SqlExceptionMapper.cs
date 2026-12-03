@@ -42,6 +42,7 @@ namespace Tequio.Infrastructure.Helpers
                 50022 => new VerificationCodeRateLimitException(ErrorMessages.WaitForOutOfAttemptsCodeToExpire, 900),
                 50023 => new ArgumentException(ErrorMessages.AdminProtectedAuthorizationRequired),
                 50024 => new ArgumentException(ErrorMessages.AdminAuthorizationNotApplicable),
+                50025 => new KeyNotFoundException(ErrorMessages.AdminNotFound),
                 50101 => new ArgumentException(ErrorMessages.InvalidDeliveryPointData),
                 50103 => new InvalidOperationException(ErrorMessages.DeliveryPointHasActiveBatches),
                 50104 => new KeyNotFoundException(ErrorMessages.DeliveryPointNotFound),

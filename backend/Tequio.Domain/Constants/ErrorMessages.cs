@@ -70,5 +70,7 @@
         public const string BatchNotFoundOrForbidden = "El lote no existe o no pertenece al productor especificado.";
         public const string BatchCannotBeCancelled = "Solo se pueden cancelar lotes que se encuentren activos.";
         public const string BatchHasPaidOrders = "No se puede cancelar el lote porque ya cuenta con órdenes pagadas o confirmadas.";
+        public const string AdminNotFound = "No se encontró la cuenta de administrador especificada.";
+
     }
 }

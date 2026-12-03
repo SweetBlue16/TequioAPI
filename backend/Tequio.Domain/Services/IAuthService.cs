@@ -56,6 +56,20 @@ public interface IAuthService
         ResetPasswordRequestDto request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Retrieves all standard administrator accounts.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Collection of administrator user DTOs.</returns>
+    Task<IEnumerable<AdminUserDto>> GetAdminsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes a standard administrator account by its identifier.
+    /// </summary>
+    /// <param name="adminId">Unique identifier of the administrator to delete.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task DeleteAdminAsync(int adminId, CancellationToken cancellationToken = default);
+
     Task RegisterAdminAsync(RegisterRequestDto request,
         string masterAdminEmail,
         CancellationToken cancellationToken = default);
@@ -293,6 +307,28 @@ public class AuthService : IAuthService
         }
         await GeneratePersistAndSendCodeAsync(admin.UserId, masterAdminEmail, "Administrador maestro",
             SecurityCodeEmailType.AdminAuthorization, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<AdminUserDto>> GetAdminsAsync(CancellationToken cancellationToken = default)
+    {
+        return await _authRepository.GetAdminsAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteAdminAsync(int adminId, CancellationToken cancellationToken = default)
+    {
+        if (adminId <= 0)
+        {
+            throw new ArgumentException(ErrorMessages.AdminNotFound);
+        }
+
+        await _authRepository.DeleteAdminAsync(adminId, cancellationToken);
+
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("El Administrador Maestro eliminó la cuenta del administrador con ID {AdminId}.", adminId);
+        }
     }
 
     public async Task AuthorizeAdminAsync(AuthorizeAdminRequestDto request, CancellationToken cancellationToken = default)

@@ -168,6 +168,77 @@ public sealed class AuthRepository : IAuthRepository
         }
     }
 
+    /// <inheritdoc />
+    public async Task<IEnumerable<AdminUserDto>> GetAdminsAsync(CancellationToken cancellationToken = default)
+    {
+        List<AdminUserDto> admins = new List<AdminUserDto>();
+
+        try
+        {
+            await ExecuteWithConnectionAsync<object?>(
+                async connection =>
+                {
+                    await using DbCommand command = connection.CreateCommand();
+                    command.CommandText = "USP_GetAdmins";
+                    command.CommandType = CommandType.StoredProcedure;
+
+                    await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+
+                    while (await reader.ReadAsync(cancellationToken))
+                    {
+                        admins.Add(new AdminUserDto
+                        {
+                            Id = reader.GetInt32(reader.GetOrdinal("Id")),
+                            Email = reader.GetString(reader.GetOrdinal("Email")),
+                            FirstName = reader.GetString(reader.GetOrdinal("FirstName")),
+                            PaternalLastName = reader.GetString(reader.GetOrdinal("PaternalLastName")),
+                            MaternalLastName = reader.IsDBNull(reader.GetOrdinal("MaternalLastName"))
+                                ? null
+                                : reader.GetString(reader.GetOrdinal("MaternalLastName")),
+                            PhoneNumber = reader.IsDBNull(reader.GetOrdinal("PhoneNumber"))
+                                ? null
+                                : reader.GetString(reader.GetOrdinal("PhoneNumber")),
+                            IsVerified = reader.GetBoolean(reader.GetOrdinal("IsVerified")),
+                            RegistrationDate = reader.GetDateTime(reader.GetOrdinal("RegistrationDate"))
+                        });
+                    }
+
+                    return null;
+                },
+                cancellationToken);
+
+            return admins;
+        }
+        catch (SqlException exception)
+        {
+            throw SqlExceptionMapper.Map(exception);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteAdminAsync(int adminId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await ExecuteWithConnectionAsync<object?>(
+                async connection =>
+                {
+                    await using DbCommand command = connection.CreateCommand();
+                    command.CommandText = "USP_DeleteAdmin";
+                    command.CommandType = CommandType.StoredProcedure;
+                    command.Parameters.Add(new SqlParameter("@adminId", SqlDbType.Int) { Value = adminId });
+
+                    await command.ExecuteNonQueryAsync(cancellationToken);
+                    return null;
+                },
+                cancellationToken);
+        }
+        catch (SqlException exception)
+        {
+            throw SqlExceptionMapper.Map(exception);
+        }
+    }
+
     public async Task<bool> UserExistsAsync(string email, CancellationToken cancellationToken = default)
     {
         try
