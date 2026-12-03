@@ -64,6 +64,20 @@ namespace Tequio.Infrastructure.Helpers
                 50216 => new KeyNotFoundException(ErrorMessages.BatchNotFoundOrForbidden),
                 50217 => new InvalidOperationException(ErrorMessages.BatchCannotBeCancelled),
                 50218 => new InvalidOperationException(ErrorMessages.BatchHasPaidOrders),
+                50301 => new ArgumentException(ErrorMessages.InvalidOrderData),
+                50302 => new KeyNotFoundException(ErrorMessages.BuyerNotFound),
+                50303 => new InvalidOperationException(ErrorMessages.OrderBatchNotAvailable),
+                50304 => new ArgumentException(ErrorMessages.OrderPackagesNotInBatch),
+                50305 => new InvalidOperationException(ErrorMessages.InsufficientOrderStock),
+                50306 => new ArgumentException(ErrorMessages.InvalidOrderId),
+                50307 => new KeyNotFoundException(ErrorMessages.OrderNotFound),
+                50308 => new InvalidOperationException(ErrorMessages.OrderStockAlreadyReverted),
+                50309 => new InvalidOperationException(ErrorMessages.OrderNotPendingForReversion),
+                50310 => new ArgumentException(ErrorMessages.InvalidDeliveryValidationData),
+                50311 => new KeyNotFoundException(ErrorMessages.DeliveryCodeNotFound),
+                50312 => new UnauthorizedAccessException(ErrorMessages.DeliveryProducerUnauthorized),
+                50313 => new InvalidOperationException(ErrorMessages.DeliveryCodeAlreadyUsed),
+                50314 => new InvalidOperationException(ErrorMessages.OrderPaymentNotConfirmed),
                 _ => new InvalidOperationException(ErrorMessages.DatabaseError)
             };
         }
