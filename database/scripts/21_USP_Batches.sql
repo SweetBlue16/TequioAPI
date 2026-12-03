@@ -451,15 +451,7 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1
         FROM dbo.Batch AS b
-        INNER JOIN dbo.BaseProduct AS bp
-            ON bp.Id = b.BaseProductId
-        INNER JOIN dbo.DeliveryPoint AS dp
-            ON dp.Id = b.DeliveryPointId
         WHERE b.Id = @batchId
-            AND b.Status = N'Active'
-            AND b.Deadline > @nowUtc
-            AND bp.IsActive = 1
-            AND dp.IsActive = 1
     )
     BEGIN
         THROW 50211, N'El lote solicitado no existe o ya no está disponible.', 1;
