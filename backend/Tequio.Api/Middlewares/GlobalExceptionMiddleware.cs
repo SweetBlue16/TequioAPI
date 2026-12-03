@@ -60,6 +60,11 @@ namespace Tequio.Api.Middlewares
                 _logger.LogError(ex, "Fallo al enviar correo electrónico.");
                 await HandleExceptionAsync(context, HttpStatusCode.ServiceUnavailable, ex.Message);
             }
+            catch (PaymentProcessingException ex)
+            {
+                _logger.LogError(ex, "Fallo en el procesamiento de pago con Stripe.");
+                await HandleExceptionAsync(context, HttpStatusCode.BadGateway, ex.Message);
+            }
             catch (SqlException ex)
             {
                 _logger.LogError(ex, "Error a nivel de base de datos.");

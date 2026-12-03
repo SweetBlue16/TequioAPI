@@ -13,6 +13,9 @@ using Tequio.Infrastructure.Models;
 using Tequio.Infrastructure.Repositories;
 using Tequio.Infrastructure.Security;
 using Tequio.Infrastructure.Services;
+using Microsoft.Extensions.Options;
+using Stripe;
+using Tequio.Infrastructure.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -59,6 +62,32 @@ builder.Services
     .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
     .ValidateDataAnnotations()
     .Validate(options => options.UseStartTls, "Email:UseStartTls must be enabled.");
+
+builder.Services
+    .AddOptions<StripeSettings>()
+    .Bind(builder.Configuration.GetSection(StripeSettings.SectionName));
+
+builder.Services.AddScoped<IStripeClient>(serviceProvider =>
+{
+    StripeSettings stripeSettings = serviceProvider
+        .GetRequiredService<IOptions<StripeSettings>>()
+        .Value;
+
+    if (string.IsNullOrWhiteSpace(stripeSettings.SecretKey))
+    {
+        throw new InvalidOperationException("Configure Stripe:SecretKey.");
+    }
+
+    return new StripeClient(stripeSettings.SecretKey);
+});
+
+builder.Services.AddScoped(serviceProvider =>
+{
+    IStripeClient stripeClient = serviceProvider.GetRequiredService<IStripeClient>();
+    return new PaymentIntentService(stripeClient);
+});
+
+builder.Services.AddScoped<IStripePaymentService, StripePaymentService>();
 
 builder.Services.AddDbContext<TequioDbContext>(options =>
 {
@@ -135,8 +164,8 @@ builder.Services.AddScoped<IVerificationCodeRepository, VerificationCodeReposito
 builder.Services.AddScoped<IStorageService, CloudinaryStorageService>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IUserService, UserService>();
-builder.Services.AddScoped<IFileService, FileService>();
-builder.Services.AddScoped<IProductService, ProductService>();
+builder.Services.AddScoped<IFileService, Tequio.Domain.Services.FileService>();
+builder.Services.AddScoped<IProductService, Tequio.Domain.Services.ProductService>();
 builder.Services.AddScoped<IProductRepository, ProductRepository>();
 builder.Services.AddScoped<IDeliveryPointRepository, DeliveryPointRepository>();
 builder.Services.AddScoped<IDeliveryPointService, DeliveryPointService>();
