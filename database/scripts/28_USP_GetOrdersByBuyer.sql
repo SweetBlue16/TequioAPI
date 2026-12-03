@@ -1,0 +1,83 @@
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.USP_GetOrdersByBuyer
+    @buyerId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @buyerId IS NULL
+        OR @buyerId <= 0
+    BEGIN
+        THROW 50315, N'No se pudo identificar al comprador para consultar sus órdenes.', 1;
+    END;
+
+    SELECT
+        o.Id AS OrderId,
+        o.BatchId,
+        b.BatchName,
+        bp.Name AS BaseProductName,
+        LTRIM(RTRIM(CONCAT(
+            u.FirstName,
+            N' ',
+            u.PaternalLastName,
+            N' ',
+            COALESCE(u.MaternalLastName, N'')
+        ))) AS ProducerName,
+        dp.Name AS DeliveryPointName,
+        CONCAT(
+            dp.Street,
+            N' ',
+            dp.Number,
+            N', ',
+            dp.Neighborhood,
+            N', ',
+            dp.City
+        ) AS DeliveryPointAddress,
+        o.TransactionDate,
+        o.TotalPaid,
+        o.PaymentStatus,
+        o.PaymentReference,
+        o.DeliveryCode,
+        o.DeliveryStatus,
+        o.DeliveryValidationDate
+    FROM dbo.[Order] AS o
+    INNER JOIN dbo.Batch AS b
+        ON b.Id = o.BatchId
+    INNER JOIN dbo.BaseProduct AS bp
+        ON bp.Id = b.BaseProductId
+    INNER JOIN dbo.[User] AS u
+        ON u.Id = b.ProducerId
+    INNER JOIN dbo.DeliveryPoint AS dp
+        ON dp.Id = b.DeliveryPointId
+    WHERE o.BuyerId = @buyerId
+    ORDER BY
+        o.TransactionDate DESC,
+        o.Id DESC;
+
+    SELECT
+        od.Id AS OrderDetailId,
+        od.OrderId,
+        od.PackageId,
+        p.PackageName,
+        od.Quantity,
+        od.UnitPrice,
+        CONVERT(DECIMAL(18, 2), od.Quantity * od.UnitPrice) AS Subtotal
+    FROM dbo.OrderDetail AS od
+    INNER JOIN dbo.[Order] AS o
+        ON o.Id = od.OrderId
+    INNER JOIN dbo.Package AS p
+        ON p.Id = od.PackageId
+    WHERE o.BuyerId = @buyerId
+    ORDER BY
+        od.OrderId DESC,
+        od.Id ASC;
+END;
+GO

@@ -45,6 +45,16 @@ namespace Tequio.Api.Middlewares
             {
                 await HandleExceptionAsync(context, HttpStatusCode.Forbidden, ex.Message);
             }
+            catch (OrderConflictException ex)
+            {
+                _logger.LogWarning(ex, "Conflicto en orden o entrega: {Message}", ex.Message);
+                await HandleExceptionAsync(context, HttpStatusCode.Conflict, ex.Message);
+            }
+            catch (OrderPaymentFailedException ex)
+            {
+                _logger.LogWarning(ex, "Pago rechazado o fallido: {Message}", ex.Message);
+                await HandleExceptionAsync(context, HttpStatusCode.PaymentRequired, ex.Message);
+            }
             catch (ArgumentException ex)
             {
                 _logger.LogWarning(ex, "Validación incorrecta: {Message}", ex.Message);
