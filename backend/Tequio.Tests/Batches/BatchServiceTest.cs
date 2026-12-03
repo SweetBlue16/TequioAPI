@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using Moq;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 using Tequio.Domain.Repositories;
 using Tequio.Domain.Services;
@@ -13,7 +14,6 @@ namespace Tequio.Tests.Batches
     public class BatchServiceTest
     {
         private readonly Mock<IBatchRepository> _batchRepositoryMock;
-        private readonly Mock<ILogger<BatchService>> _loggerMock;
         private readonly BatchService _batchService;
 
         /// <summary>
@@ -22,8 +22,8 @@ namespace Tequio.Tests.Batches
         public BatchServiceTest()
         {
             _batchRepositoryMock = new Mock<IBatchRepository>();
-            _loggerMock = new Mock<ILogger<BatchService>>();
-            _batchService = new BatchService(_batchRepositoryMock.Object, _loggerMock.Object);
+            var loggerMock = new Mock<ILogger<BatchService>>();
+            _batchService = new BatchService(_batchRepositoryMock.Object, loggerMock.Object);
         }
 
         [Fact]
@@ -118,6 +118,76 @@ namespace Tequio.Tests.Batches
         }
 
         [Fact]
+        public async Task TestGetBatchesByProducerWithValidParametersShouldReturnPagedResult()
+        {
+            var batches = new List<BatchSummaryResponseDto>
+            {
+                new() { BatchId = 10, BatchName = "Lote Café", ProducerId = 7 },
+                new() { BatchId = 11, BatchName = "Lote Miel", ProducerId = 7 }
+            };
+
+            _batchRepositoryMock
+                .Setup(repo => repo.GetBatchesByProducerAsync(7, 1, 2, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((batches, 5));
+
+            BatchPageResponseDto result = await _batchService.GetBatchesByProducerAsync(
+                producerId: 7,
+                page: 2,
+                pageSize: 2);
+
+            Assert.Equal(
+                new { Page = 2, PageSize = 2, TotalCount = 5, ItemCount = 2 },
+                new { result.Page, result.PageSize, result.TotalCount, ItemCount = result.Items.Count });
+            Assert.Equal(batches, result.Items);
+            _batchRepositoryMock.Verify(
+                repo => repo.GetBatchesByProducerAsync(7, 1, 2, It.IsAny<CancellationToken>()),
+                Times.Once);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public async Task TestGetBatchesByProducerWithInvalidProducerIdShouldThrowUnauthorizedAccessException(int invalidProducerId)
+        {
+            UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                () => _batchService.GetBatchesByProducerAsync(invalidProducerId));
+
+            Assert.Equal(ErrorMessages.BatchProducerUnauthorized, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.GetBatchesByProducerAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-3)]
+        public async Task TestGetBatchesByProducerWithInvalidPageShouldThrowArgumentException(int invalidPage)
+        {
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.GetBatchesByProducerAsync(producerId: 7, page: invalidPage, pageSize: 10));
+
+            Assert.Equal(ErrorMessages.NegativePageNumber, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.GetBatchesByProducerAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-5)]
+        [InlineData(101)]
+        public async Task TestGetBatchesByProducerWithInvalidPageSizeShouldThrowArgumentException(int invalidPageSize)
+        {
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.GetBatchesByProducerAsync(producerId: 7, page: 1, pageSize: invalidPageSize));
+
+            Assert.Equal(ErrorMessages.InvalidPageSizeRange, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.GetBatchesByProducerAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
         public async Task TestGetBatchByIdWithExistingBatchShouldReturnDetail()
         {
             var expected = new BatchDetailResponseDto
@@ -184,6 +254,48 @@ namespace Tequio.Tests.Batches
 
             Assert.True(result.StatusChanged);
             Assert.Equal("Confirmed", result.NewStatus);
+        }
+        
+        [Fact]
+        public async Task TestCancelBatchWithValidIdsShouldInvokeRepository()
+        {
+            _batchRepositoryMock
+                .Setup(repo => repo.CancelBatchAsync(15, 7, It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            await _batchService.CancelBatchAsync(batchId: 15, producerId: 7);
+
+            _batchRepositoryMock.Verify(
+                repo => repo.CancelBatchAsync(15, 7, It.IsAny<CancellationToken>()),
+                Times.Once);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public async Task TestCancelBatchWithInvalidProducerIdShouldThrowUnauthorizedAccessException(int invalidProducerId)
+        {
+            UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                () => _batchService.CancelBatchAsync(batchId: 15, producerId: invalidProducerId));
+
+            Assert.Equal(ErrorMessages.BatchProducerUnauthorized, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.CancelBatchAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-10)]
+        public async Task TestCancelBatchWithInvalidBatchIdShouldThrowArgumentException(int invalidBatchId)
+        {
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.CancelBatchAsync(batchId: invalidBatchId, producerId: 7));
+
+            Assert.Equal(ErrorMessages.InvalidBatchId, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.CancelBatchAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+                Times.Never);
         }
 
         private static CreateBatchRequestDto BuildValidCreateRequest()

@@ -31,6 +31,20 @@ namespace Tequio.Domain.Services
         Task<BatchPageResponseDto> GetActiveBatchesAsync(
             BatchQueryFilterDto filter,
             CancellationToken cancellationToken = default);
+        
+        /// <summary>
+        /// Retrieves a paginated list of batches created by the specified producer.
+        /// </summary>
+        /// <param name="producerId">Authenticated producer identifier.</param>
+        /// <param name="page">1-based page number.</param>
+        /// <param name="pageSize">Maximum number of batches per page.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>Paginated list of batches belonging to the producer.</returns>
+        Task<BatchPageResponseDto> GetBatchesByProducerAsync(
+            int producerId,
+            int page = 1,
+            int pageSize = 10,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Retrieves the complete detail of an active batch or throws if unavailable.
@@ -50,6 +64,17 @@ namespace Tequio.Domain.Services
         /// <returns>Closing evaluation outcome.</returns>
         Task<BatchClosingResponseDto> EvaluateBatchClosingAsync(
             int batchId,
+            CancellationToken cancellationToken = default);
+        
+        /// <summary>
+        /// Cancels an active batch owned by the specified producer.
+        /// </summary>
+        /// <param name="batchId">Batch identifier to cancel.</param>
+        /// <param name="producerId">Authenticated producer identifier.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        Task CancelBatchAsync(
+            int batchId,
+            int producerId,
             CancellationToken cancellationToken = default);
     }
 
@@ -102,7 +127,7 @@ namespace Tequio.Domain.Services
                 throw new ArgumentException(ErrorMessages.NegativePageNumber);
             }
 
-            if (filter.PageSize < 1 || filter.PageSize > 100)
+            if (filter.PageSize is < 1 or > 100)
             {
                 throw new ArgumentException(ErrorMessages.InvalidPageSizeRange);
             }
@@ -123,6 +148,51 @@ namespace Tequio.Domain.Services
                 PageSize = filter.PageSize,
                 TotalCount = activeBatches.Count,
                 Items = pagedItems
+            };
+        }
+        
+        /// <inheritdoc />
+        public async Task<BatchPageResponseDto> GetBatchesByProducerAsync(
+            int producerId,
+            int page = 1,
+            int pageSize = 10,
+            CancellationToken cancellationToken = default)
+        {
+            if (producerId <= 0)
+            {
+                throw new UnauthorizedAccessException(ErrorMessages.BatchProducerUnauthorized);
+            }
+
+            if (page < 1)
+            {
+                throw new ArgumentException(ErrorMessages.NegativePageNumber);
+            }
+
+            if (pageSize is < 1 or > 100)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidPageSizeRange);
+            }
+
+            int pageIndex = page - 1;
+            var (batches, totalCount) = await _batchRepository.GetBatchesByProducerAsync(
+                producerId,
+                pageIndex,
+                pageSize,
+                cancellationToken);
+
+            _logger.LogInformation(
+                "El productor {ProducerId} consultó sus lotes (página {Page}, tamaño {PageSize}, total {TotalCount}).",
+                producerId,
+                page,
+                pageSize,
+                totalCount);
+
+            return new BatchPageResponseDto
+            {
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = totalCount,
+                Items = batches
             };
         }
 
@@ -185,6 +255,30 @@ namespace Tequio.Domain.Services
 
             return closingResult;
         }
+        
+        /// <inheritdoc />
+        public async Task CancelBatchAsync(
+            int batchId,
+            int producerId,
+            CancellationToken cancellationToken = default)
+        {
+            if (producerId <= 0)
+            {
+                throw new UnauthorizedAccessException(ErrorMessages.BatchProducerUnauthorized);
+            }
+
+            if (batchId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidBatchId);
+            }
+
+            await _batchRepository.CancelBatchAsync(batchId, producerId, cancellationToken);
+
+            _logger.LogInformation(
+                "El productor {ProducerId} canceló exitosamente el lote {BatchId}.",
+                producerId,
+                batchId);
+        }
 
         /// <summary>
         /// Enforces prerequisites, deadline, and package uniqueness before persisting a batch.
@@ -223,7 +317,7 @@ namespace Tequio.Domain.Services
                 throw new ArgumentException(ErrorMessages.InvalidBatchDeadline);
             }
 
-            if (request.Packages is null || request.Packages.Count == 0)
+            if (request.Packages.Count == 0)
             {
                 _logger.LogWarning(
                     "El productor {ProducerId} intentó publicar un lote sin paquetes cerrados.",

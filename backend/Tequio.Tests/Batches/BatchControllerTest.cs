@@ -16,7 +16,6 @@ namespace Tequio.Tests.Batches
     public class BatchControllerTest
     {
         private readonly Mock<IBatchService> _batchServiceMock;
-        private readonly Mock<ILogger<BatchController>> _loggerMock;
         private readonly BatchController _controller;
 
         /// <summary>
@@ -25,8 +24,8 @@ namespace Tequio.Tests.Batches
         public BatchControllerTest()
         {
             _batchServiceMock = new Mock<IBatchService>();
-            _loggerMock = new Mock<ILogger<BatchController>>();
-            _controller = new BatchController(_batchServiceMock.Object, _loggerMock.Object);
+            var loggerMock = new Mock<ILogger<BatchController>>();
+            _controller = new BatchController(_batchServiceMock.Object, loggerMock.Object);
 
             var claims = new List<Claim>
             {
@@ -113,6 +112,42 @@ namespace Tequio.Tests.Batches
             BatchPageResponseDto payload = Assert.IsType<BatchPageResponseDto>(okResult.Value);
             Assert.Equal(1, payload.TotalCount);
         }
+        
+        [Fact]
+        public async Task TestGetBatchesByProducerWithValidPaginationShouldReturnOkResult()
+        {
+            var expectedPage = new BatchPageResponseDto
+            {
+                Page = 2,
+                PageSize = 5,
+                TotalCount = 7,
+                Items =
+                [
+                    new BatchSummaryResponseDto { BatchId = 12, BatchName = "Lote Café", ProducerId = 7 }
+                ]
+            };
+
+            _batchServiceMock
+                .Setup(service => service.GetBatchesByProducerAsync(7, 2, 5, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expectedPage);
+
+            IActionResult actionResult = await _controller.GetBatchesByProducerAsync(page: 2, pageSize: 5);
+
+            OkObjectResult okResult = Assert.IsType<OkObjectResult>(actionResult);
+            BatchPageResponseDto payload = Assert.IsType<BatchPageResponseDto>(okResult.Value);
+            Assert.Equal(expectedPage, payload);
+        }
+
+        [Fact]
+        public async Task TestGetBatchesByProducerWithInvalidPaginationShouldPropagateArgumentException()
+        {
+            _batchServiceMock
+                .Setup(service => service.GetBatchesByProducerAsync(7, 0, 10, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ArgumentException("El número de página debe ser mayor o igual a 1."));
+
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => _controller.GetBatchesByProducerAsync(page: 0, pageSize: 10));
+        }
 
         [Fact]
         public async Task TestGetBatchByIdWithExistingIdShouldReturnOkResult()
@@ -160,6 +195,42 @@ namespace Tequio.Tests.Batches
 
             OkObjectResult okResult = Assert.IsType<OkObjectResult>(actionResult);
             Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
+        }
+        
+        [Fact]
+        public async Task TestCancelBatchWithValidBatchIdShouldReturnOkResultWithConfirmationMessage()
+        {
+            _batchServiceMock
+                .Setup(service => service.CancelBatchAsync(15, 7, It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            IActionResult actionResult = await _controller.CancelBatchAsync(batchId: 15);
+
+            OkObjectResult okResult = Assert.IsType<OkObjectResult>(actionResult);
+            Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
+            Assert.Contains("El lote ha sido cancelado correctamente.", okResult.Value?.ToString());
+        }
+
+        [Fact]
+        public async Task TestCancelBatchWhenBatchNotFoundOrForbiddenShouldPropagateKeyNotFoundException()
+        {
+            _batchServiceMock
+                .Setup(service => service.CancelBatchAsync(999, 7, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new KeyNotFoundException("El lote no existe o no pertenece al productor especificado."));
+
+            await Assert.ThrowsAsync<KeyNotFoundException>(
+                () => _controller.CancelBatchAsync(batchId: 999));
+        }
+
+        [Fact]
+        public async Task TestCancelBatchWhenBatchCannotBeCancelledShouldPropagateInvalidOperationException()
+        {
+            _batchServiceMock
+                .Setup(service => service.CancelBatchAsync(15, 7, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("No se puede cancelar el lote porque ya cuenta con órdenes pagadas o confirmadas."));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => _controller.CancelBatchAsync(batchId: 15));
         }
     }
 }
