@@ -137,6 +137,45 @@ namespace Tequio.Api.Controllers
             BatchDetailResponseDto batch = await _batchService.GetBatchByIdAsync(batchId, cancellationToken);
             return Ok(batch);
         }
+        
+        /// <summary>
+        /// Updates an active batch and synchronizes its closed packages for the authenticated producer.
+        /// </summary>
+        /// <param name="batchId">Batch identifier to update.</param>
+        /// <param name="request">Updated batch and package payload.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>200 OK response containing the updated batch detail.</returns>
+        [HttpPut("{batchId:int}")]
+        [Authorize(Roles = "Producer")]
+        [ProducesResponseType(typeof(BatchDetailResponseDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> UpdateBatchAsync(
+            int batchId,
+            [FromBody] SaveBatchRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            int producerId = User.GetUserId();
+
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation(
+                    "El productor {ProducerId} solicitó actualizar el lote {BatchId}.",
+                    producerId,
+                    batchId);
+            }
+
+            BatchDetailResponseDto updatedBatch = await _batchService.UpdateBatchAsync(
+                batchId,
+                producerId,
+                request,
+                cancellationToken);
+
+            return Ok(updatedBatch);
+        }
 
         /// <summary>
         /// Evaluates automatic closing rules for an active batch.

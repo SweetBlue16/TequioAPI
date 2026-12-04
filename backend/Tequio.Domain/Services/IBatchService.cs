@@ -55,6 +55,20 @@ namespace Tequio.Domain.Services
         Task<BatchDetailResponseDto> GetBatchByIdAsync(
             int batchId,
             CancellationToken cancellationToken = default);
+        
+        /// <summary>
+        /// Validates business rules and updates an active batch owned by the producer.
+        /// </summary>
+        /// <param name="batchId">Batch identifier to update.</param>
+        /// <param name="producerId">Authenticated producer identifier.</param>
+        /// <param name="request">Updated batch and package data.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The updated batch detail including its packages.</returns>
+        Task<BatchDetailResponseDto> UpdateBatchAsync(
+            int batchId,
+            int producerId,
+            SaveBatchRequestDto request,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Evaluates automatic closing rules for the specified batch.
@@ -216,6 +230,29 @@ namespace Tequio.Domain.Services
 
             return batch;
         }
+        
+        /// <inheritdoc />
+        public async Task<BatchDetailResponseDto> UpdateBatchAsync(
+            int batchId,
+            int producerId,
+            SaveBatchRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            ValidateUpdateBatchRequest(batchId, producerId, request);
+
+            BatchDetailResponseDto updatedBatch = await _batchRepository.UpdateBatchAsync(
+                batchId,
+                producerId,
+                request,
+                cancellationToken);
+
+            _logger.LogInformation(
+                "El productor {ProducerId} actualizó exitosamente el lote {BatchId}.",
+                producerId,
+                batchId);
+
+            return updatedBatch;
+        }
 
         /// <inheritdoc />
         public async Task<BatchClosingResponseDto> EvaluateBatchClosingAsync(
@@ -292,30 +329,13 @@ namespace Tequio.Domain.Services
                 throw new UnauthorizedAccessException(ErrorMessages.BatchProducerUnauthorized);
             }
 
-            if (request.BaseProductId <= 0)
-            {
-                throw new ArgumentException(ErrorMessages.MustSelectValidBaseProduct);
-            }
-
-            if (request.DeliveryPointId <= 0)
-            {
-                throw new ArgumentException(ErrorMessages.DeliveryPointInactiveOrNotFound);
-            }
-
-            if (string.IsNullOrWhiteSpace(request.BatchName) || string.IsNullOrWhiteSpace(request.Description))
-            {
-                throw new ArgumentException(ErrorMessages.RequiredFieldMissing);
-            }
-
-            if (request.MinimumGoal < 1)
-            {
-                throw new ArgumentException(ErrorMessages.InvalidMinimumGoal);
-            }
-
-            if (request.Deadline <= DateTime.UtcNow)
-            {
-                throw new ArgumentException(ErrorMessages.InvalidBatchDeadline);
-            }
+            ValidateBatchCampaignFields(
+                request.BaseProductId,
+                request.DeliveryPointId,
+                request.BatchName,
+                request.Description,
+                request.MinimumGoal,
+                request.Deadline);
 
             if (request.Packages.Count == 0)
             {
@@ -325,22 +345,29 @@ namespace Tequio.Domain.Services
                 throw new ArgumentException(ErrorMessages.AtLeastOneClosedPackage);
             }
 
+            ValidateCreatePackages(request.Packages, request.MinimumGoal);
+        }
+        
+        private static void ValidateCreatePackages(
+            IReadOnlyCollection<CreateBatchPackageDto> packages,
+            int minimumGoal)
+        {
             var seenPackageNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             long totalInventory = 0;
 
-            foreach (CreateBatchPackageDto package in request.Packages)
+            foreach (CreateBatchPackageDto package in packages)
             {
-                if (string.IsNullOrWhiteSpace(package.PackageName)
-                    || string.IsNullOrWhiteSpace(package.Content)
-                    || package.Price <= 0
-                    || package.AvailableQuantity <= 0)
+                bool hasInvalidFields = string.IsNullOrWhiteSpace(package.PackageName)
+                                        || string.IsNullOrWhiteSpace(package.Content)
+                                        || package.Price <= 0
+                                        || package.AvailableQuantity <= 0;
+
+                if (hasInvalidFields)
                 {
                     throw new ArgumentException(ErrorMessages.PackageRequirementsNotMet);
                 }
 
-                string normalizedName = package.PackageName.Trim();
-
-                if (!seenPackageNames.Add(normalizedName))
+                if (!seenPackageNames.Add(package.PackageName.Trim()))
                 {
                     throw new ArgumentException(ErrorMessages.DuplicatePackageNames);
                 }
@@ -348,9 +375,129 @@ namespace Tequio.Domain.Services
                 totalInventory += package.AvailableQuantity;
             }
 
-            if (totalInventory < request.MinimumGoal)
+            if (totalInventory < minimumGoal)
             {
                 throw new ArgumentException(ErrorMessages.BatchInventoryInsufficientForGoal);
+            }
+        }
+        
+        /// <summary>
+        /// Enforces identifiers, campaign bounds, and package integrity before updating a batch.
+        /// </summary>
+        private void ValidateUpdateBatchRequest(int batchId, int producerId, SaveBatchRequestDto request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            ValidateProducerAndBatchIds(producerId, batchId);
+            ValidateBatchCampaignFields(
+                request.BaseProductId,
+                request.DeliveryPointId,
+                request.BatchName,
+                request.Description,
+                request.MinimumGoal,
+                request.Deadline);
+
+            if (request.Packages.Count == 0)
+            {
+                _logger.LogWarning(
+                    "El productor {ProducerId} intentó actualizar el lote {BatchId} sin paquetes cerrados.",
+                    producerId,
+                    batchId);
+                throw new ArgumentException(ErrorMessages.AtLeastOneClosedPackage);
+            }
+
+            ValidateUpdatePackages(request.Packages);
+        }
+
+        private static void ValidateProducerAndBatchIds(int producerId, int batchId)
+        {
+            if (producerId <= 0)
+            {
+                throw new UnauthorizedAccessException(ErrorMessages.BatchProducerUnauthorized);
+            }
+
+            if (batchId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidBatchId);
+            }
+        }
+
+        private static void ValidateBatchCampaignFields(
+            int baseProductId,
+            int deliveryPointId,
+            string batchName,
+            string description,
+            int minimumGoal,
+            DateTime deadline)
+        {
+            if (baseProductId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.MustSelectValidBaseProduct);
+            }
+
+            if (deliveryPointId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.DeliveryPointInactiveOrNotFound);
+            }
+
+            if (string.IsNullOrWhiteSpace(batchName) || string.IsNullOrWhiteSpace(description))
+            {
+                throw new ArgumentException(ErrorMessages.RequiredFieldMissing);
+            }
+
+            if (batchName.Trim().Length is < 3 or > 150)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidBatchData);
+            }
+
+            if (minimumGoal < 1)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidMinimumGoal);
+            }
+
+            if (deadline <= DateTime.UtcNow)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidBatchDeadline);
+            }
+        }
+
+        private static void ValidateUpdatePackages(IReadOnlyCollection<SaveBatchPackageDto> packages)
+        {
+            var seenPackageIds = new HashSet<int>();
+            var seenPackageNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (SaveBatchPackageDto package in packages)
+            {
+                ValidateSingleUpdatePackage(package, seenPackageIds, seenPackageNames);
+            }
+        }
+
+        private static void ValidateSingleUpdatePackage(
+            SaveBatchPackageDto package,
+            HashSet<int> seenPackageIds,
+            HashSet<string> seenPackageNames)
+        {
+            bool hasInvalidOrDuplicateId = package.PackageId is <= 0
+                || (package.PackageId.HasValue && !seenPackageIds.Add(package.PackageId.Value));
+
+            if (hasInvalidOrDuplicateId)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidBatchPackageId);
+            }
+
+            bool hasInvalidFields = string.IsNullOrWhiteSpace(package.PackageName)
+                || string.IsNullOrWhiteSpace(package.Content)
+                || package.Price <= 0
+                || package.AvailableQuantity < 0;
+
+            if (hasInvalidFields)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidBatchData);
+            }
+
+            if (!seenPackageNames.Add(package.PackageName.Trim()))
+            {
+                throw new ArgumentException(ErrorMessages.DuplicatePackageNames);
             }
         }
     }

@@ -176,6 +176,87 @@ namespace Tequio.Tests.Batches
         }
 
         [Fact]
+        public async Task TestUpdateBatchWithValidRequestShouldReturnOkResultWithUpdatedDetail()
+        {
+            var request = new SaveBatchRequestDto
+            {
+                BaseProductId = 5,
+                DeliveryPointId = 2,
+                BatchName = "Lote Cafe Editado",
+                Description = "Descripcion actualizada",
+                MinimumGoal = 8,
+                Deadline = DateTime.UtcNow.AddDays(5),
+                Packages =
+                [
+                    new SaveBatchPackageDto
+                    {
+                        PackageId = 1,
+                        PackageName = "Bolsa 500g",
+                        Content = "Cafe molido",
+                        Price = 150m,
+                        AvailableQuantity = 10
+                    }
+                ]
+            };
+
+            var updatedDetail = new BatchDetailResponseDto
+            {
+                BatchId = 15,
+                BatchName = "Lote Cafe Editado",
+                MinimumGoal = 8
+            };
+
+            _batchServiceMock
+                .Setup(service => service.UpdateBatchAsync(15, 7, request, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(updatedDetail);
+
+            IActionResult actionResult = await _controller.UpdateBatchAsync(batchId: 15, request);
+
+            OkObjectResult okResult = Assert.IsType<OkObjectResult>(actionResult);
+            BatchDetailResponseDto payload = Assert.IsType<BatchDetailResponseDto>(okResult.Value);
+            Assert.Equal(updatedDetail, payload);
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWithInvalidDataShouldPropagateArgumentException()
+        {
+            var request = new SaveBatchRequestDto();
+
+            _batchServiceMock
+                .Setup(service => service.UpdateBatchAsync(15, 7, request, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ArgumentException("El lote debe incluir al menos un paquete cerrado válido."));
+
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => _controller.UpdateBatchAsync(batchId: 15, request));
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWhenBatchNotFoundOrForbiddenShouldPropagateKeyNotFoundException()
+        {
+            var request = new SaveBatchRequestDto();
+
+            _batchServiceMock
+                .Setup(service => service.UpdateBatchAsync(999, 7, request, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new KeyNotFoundException("El lote no existe o no pertenece al productor especificado."));
+
+            await Assert.ThrowsAsync<KeyNotFoundException>(
+                () => _controller.UpdateBatchAsync(batchId: 999, request));
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWhenBatchCannotBeEditedShouldPropagateInvalidOperationException()
+        {
+            var request = new SaveBatchRequestDto();
+
+            _batchServiceMock
+                .Setup(service => service.UpdateBatchAsync(15, 7, request, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Solo se pueden editar lotes activos cuya fecha límite aún no haya vencido."));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => _controller.UpdateBatchAsync(batchId: 15, request));
+        }
+
+        [Fact]
         public async Task TestCloseBatchWithValidIdShouldReturnOkResult()
         {
             var closingResult = new BatchClosingResponseDto

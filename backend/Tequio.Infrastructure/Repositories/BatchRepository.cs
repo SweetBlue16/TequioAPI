@@ -23,6 +23,8 @@ namespace Tequio.Infrastructure.Repositories
         private const string SoldQuantity = "SoldQuantity";
         private const string MinimumGoal = "MinimumGoal";
         private const string BatchName = "BatchName";
+        private const string AtProducerId = "@producerId";
+        private const string AtBatchId = "@batchId";
         
         private static readonly JsonSerializerOptions PackageJsonOptions = new()
         {
@@ -136,7 +138,7 @@ namespace Tequio.Infrastructure.Repositories
                         await using DbCommand command = connection.CreateCommand();
                         command.CommandText = "dbo.USP_GetBatchesByProducer";
                         command.CommandType = CommandType.StoredProcedure;
-                        command.Parameters.Add(new SqlParameter("@producerId", SqlDbType.Int) { Value = producerId });
+                        command.Parameters.Add(new SqlParameter(AtProducerId, SqlDbType.Int) { Value = producerId });
                         command.Parameters.Add(new SqlParameter("@pageIndex", SqlDbType.Int) { Value = pageIndex });
                         command.Parameters.Add(new SqlParameter("@pageSize", SqlDbType.Int) { Value = pageSize });
 
@@ -184,7 +186,7 @@ namespace Tequio.Infrastructure.Repositories
                         await using DbCommand command = connection.CreateCommand();
                         command.CommandText = "dbo.USP_GetBatchById";
                         command.CommandType = CommandType.StoredProcedure;
-                        command.Parameters.Add(new SqlParameter("@batchId", SqlDbType.Int) { Value = batchId });
+                        command.Parameters.Add(new SqlParameter(AtBatchId, SqlDbType.Int) { Value = batchId });
 
                         await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
                         BatchDetailResponseDto? detail = await MapBatchDetailAsync(reader, cancellationToken);
@@ -213,6 +215,79 @@ namespace Tequio.Infrastructure.Repositories
                 throw SqlExceptionMapper.Map(exception);
             }
         }
+        
+        /// <inheritdoc />
+        public async Task<BatchDetailResponseDto> UpdateBatchAsync(
+            int batchId,
+            int producerId,
+            SaveBatchRequestDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                string packagesJson = JsonSerializer.Serialize(dto.Packages, PackageJsonOptions);
+
+                BatchDetailResponseDto? updatedDetail = await ExecuteWithConnectionAsync(
+                    async connection =>
+                    {
+                        await using DbCommand command = connection.CreateCommand();
+                        command.CommandText = "dbo.USP_UpdateBatch";
+                        command.CommandType = CommandType.StoredProcedure;
+                        command.Parameters.AddRange(BuildUpdateBatchParameters(batchId, producerId, dto, packagesJson));
+
+                        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+                        BatchDetailResponseDto? detail = await MapBatchDetailAsync(reader, cancellationToken);
+
+                        if (detail is null)
+                        {
+                            return null;
+                        }
+
+                        if (await reader.NextResultAsync(cancellationToken))
+                        {
+                            detail.Packages = await MapBatchPackagesAsync(reader, cancellationToken);
+                        }
+
+                        return detail;
+                    },
+                    cancellationToken);
+
+                return updatedDetail ?? throw new InvalidOperationException(ErrorMessages.DatabaseError);
+            }
+            catch (SqlException exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Error SQL {ErrorNumber} al actualizar el lote {BatchId} del productor {ProducerId}.",
+                    exception.Number,
+                    batchId,
+                    producerId);
+                throw SqlExceptionMapper.Map(exception);
+            }
+        }
+
+        /// <summary>
+        /// Builds the SQL parameters required by USP_UpdateBatch.
+        /// </summary>
+        private static SqlParameter[] BuildUpdateBatchParameters(
+            int batchId,
+            int producerId,
+            SaveBatchRequestDto dto,
+            string packagesJson)
+        {
+            return
+            [
+                new SqlParameter(AtBatchId, SqlDbType.Int) { Value = batchId },
+                new SqlParameter(AtProducerId, SqlDbType.Int) { Value = producerId },
+                new SqlParameter("@baseProductId", SqlDbType.Int) { Value = dto.BaseProductId },
+                new SqlParameter("@deliveryPointId", SqlDbType.Int) { Value = dto.DeliveryPointId },
+                new SqlParameter("@batchName", SqlDbType.NVarChar, 150) { Value = dto.BatchName.Trim() },
+                new SqlParameter("@description", SqlDbType.NVarChar, -1) { Value = dto.Description.Trim() },
+                new SqlParameter("@minimumGoal", SqlDbType.Int) { Value = dto.MinimumGoal },
+                new SqlParameter("@deadline", SqlDbType.DateTime) { Value = dto.Deadline },
+                new SqlParameter("@packages", SqlDbType.NVarChar, -1) { Value = packagesJson }
+            ];
+        }
 
         /// <inheritdoc />
         public async Task<BatchClosingResponseDto?> EvaluateBatchClosingAsync(
@@ -227,7 +302,7 @@ namespace Tequio.Infrastructure.Repositories
                         await using DbCommand command = connection.CreateCommand();
                         command.CommandText = "dbo.USP_EvaluateBatchClosing";
                         command.CommandType = CommandType.StoredProcedure;
-                        command.Parameters.Add(new SqlParameter("@batchId", SqlDbType.Int) { Value = batchId });
+                        command.Parameters.Add(new SqlParameter(AtBatchId, SqlDbType.Int) { Value = batchId });
 
                         await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
                         return await MapBatchClosingAsync(reader, cancellationToken);
@@ -259,8 +334,8 @@ namespace Tequio.Infrastructure.Repositories
                         await using DbCommand command = connection.CreateCommand();
                         command.CommandText = "dbo.USP_CancelBatch";
                         command.CommandType = CommandType.StoredProcedure;
-                        command.Parameters.Add(new SqlParameter("@batchId", SqlDbType.Int) { Value = batchId });
-                        command.Parameters.Add(new SqlParameter("@producerId", SqlDbType.Int) { Value = producerId });
+                        command.Parameters.Add(new SqlParameter(AtBatchId, SqlDbType.Int) { Value = batchId });
+                        command.Parameters.Add(new SqlParameter(AtProducerId, SqlDbType.Int) { Value = producerId });
 
                         return await command.ExecuteNonQueryAsync(cancellationToken);
                     },
@@ -288,7 +363,7 @@ namespace Tequio.Infrastructure.Repositories
         {
             return
             [
-                new SqlParameter("@producerId", SqlDbType.Int) { Value = producerId },
+                new SqlParameter(AtProducerId, SqlDbType.Int) { Value = producerId },
                 new SqlParameter("@baseProductId", SqlDbType.Int) { Value = request.BaseProductId },
                 new SqlParameter("@deliveryPointId", SqlDbType.Int) { Value = request.DeliveryPointId },
                 new SqlParameter("@batchName", SqlDbType.NVarChar, 150) { Value = request.BatchName.Trim() },

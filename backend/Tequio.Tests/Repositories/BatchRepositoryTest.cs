@@ -632,6 +632,464 @@ public class BatchRepositoryTest(DatabaseFixture fixture)
 
     #endregion
 
+    #region UpdateBatchAsync
+
+    [Fact]
+    public async Task TestUpdateBatchWhenBatchHasNoOrdersShouldUpdateAllFieldsAndSyncPackages()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var originalProduct = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var newProduct = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var originalDeliveryPoint = await SeedDeliveryPointAsync(context);
+        var newDeliveryPoint = await SeedDeliveryPointAsync(context);
+
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = originalProduct.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = originalDeliveryPoint.Id
+        });
+        var packageToKeep = await SeedPackageAsync(context, batch.Id, price: 100.00m, availableQuantity: 5);
+        await SeedPackageAsync(context, batch.Id, price: 200.00m, availableQuantity: 5);
+
+        var repository = CreateRepository(context);
+        var request = new SaveBatchRequestDto
+        {
+            BaseProductId = newProduct.Id,
+            DeliveryPointId = newDeliveryPoint.Id,
+            BatchName = "  Lote Actualizado  ",
+            Description = "  Nueva descripción  ",
+            MinimumGoal = 8,
+            Deadline = DateTime.UtcNow.AddDays(10),
+            Packages =
+            [
+                new SaveBatchPackageDto
+                {
+                    PackageId = packageToKeep.Id,
+                    PackageName = "Bolsa 500g Editada",
+                    Content = "Contenido actualizado",
+                    Price = 150.00m,
+                    AvailableQuantity = 6
+                },
+                new SaveBatchPackageDto
+                {
+                    PackageId = null,
+                    PackageName = "Bolsa 1kg Nueva",
+                    Content = "Nuevo paquete",
+                    Price = 280.00m,
+                    AvailableQuantity = 4
+                }
+            ]
+        };
+
+        var updated = await repository.UpdateBatchAsync(batch.Id, producer.Id, request);
+
+        Assert.Equal(
+            new
+            {
+                BatchId = batch.Id,
+                BaseProductId = newProduct.Id,
+                DeliveryPointId = newDeliveryPoint.Id,
+                BatchName = "Lote Actualizado",
+                MinimumGoal = 8
+            },
+            new
+            {
+                updated.BatchId,
+                updated.BaseProductId,
+                updated.DeliveryPointId,
+                updated.BatchName,
+                updated.MinimumGoal
+            });
+        Assert.Equal(2, updated.Packages.Count);
+        Assert.Equal(
+            new[] { "Bolsa 500g Editada", "Bolsa 1kg Nueva" },
+            updated.Packages.Select(p => p.PackageName).ToArray());
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenBatchHasActiveOrdersShouldAllowStockIncreaseAndNewPackage()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var buyer = await SeedUserAsync(context, roleId: 1, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+        var existingPackage = await SeedPackageAsync(context, batch.Id, price: 120.00m, availableQuantity: 4);
+        await SeedOrderWithDetailAsync(new OrderWithDetailSeedArguments
+        {
+            Context = context,
+            BuyerId = buyer.Id,
+            BatchId = batch.Id,
+            PackageId = existingPackage.Id,
+            Quantity = 6,
+            UnitPrice = 120.00m,
+            PaymentStatus = "Paid"
+        });
+
+        var repository = CreateRepository(context);
+        var request = new SaveBatchRequestDto
+        {
+            BaseProductId = product.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            BatchName = "Lote Con Pedidos Editado",
+            Description = "Descripción actualizada",
+            MinimumGoal = 12,
+            Deadline = DateTime.UtcNow.AddDays(9),
+            Packages =
+            [
+                new SaveBatchPackageDto
+                {
+                    PackageId = existingPackage.Id,
+                    PackageName = "Paquete Protegido Renombrado",
+                    Content = "Contenido actualizado",
+                    Price = 120.00m,
+                    AvailableQuantity = 6
+                },
+                new SaveBatchPackageDto
+                {
+                    PackageId = null,
+                    PackageName = "Paquete Adicional",
+                    Content = "Extra",
+                    Price = 200.00m,
+                    AvailableQuantity = 2
+                }
+            ]
+        };
+
+        var updated = await repository.UpdateBatchAsync(batch.Id, producer.Id, request);
+
+        Assert.Equal("Lote Con Pedidos Editado", updated.BatchName);
+        Assert.Equal(2, updated.Packages.Count);
+        Assert.Equal(8, updated.TotalAvailableQuantity);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task TestUpdateBatchWithInvalidBatchIdShouldThrowArgumentException(int invalidBatchId)
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(baseProductId: 1, deliveryPointId: 1);
+
+        // Raises ;THROW 50210
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.UpdateBatchAsync(invalidBatchId, producerId: 1, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWithInvalidCampaignDataShouldThrowArgumentException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(baseProductId: 1, deliveryPointId: 1);
+        request.BatchName = "AB";
+
+        // Raises ;THROW 50201
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.UpdateBatchAsync(batchId: 1, producerId: 1, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWithNonOwnedPackageIdShouldThrowArgumentException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(product.Id, deliveryPoint.Id);
+        request.Packages[0].PackageId = 999999;
+
+        // Raises ;THROW 50221
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenBatchDoesNotBelongToProducerShouldThrowKeyNotFoundException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var owner = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var otherProducer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, owner.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = owner.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(product.Id, deliveryPoint.Id);
+
+        // Raises ;THROW 50216
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            () => repository.UpdateBatchAsync(batch.Id, otherProducer.Id, request));
+    }
+
+    [Theory]
+    [InlineData("Cancelled", 5)]
+    [InlineData("Active", -1)]
+    public async Task TestUpdateBatchWhenBatchIsNotActiveOrExpiredShouldThrowInvalidOperationException(
+        string status,
+        int deadlineOffsetDays)
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id,
+            Status = status,
+            Deadline = DateTime.UtcNow.AddDays(deadlineOffsetDays)
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(product.Id, deliveryPoint.Id);
+
+        // Raises ;THROW 50219
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenBatchHasOrdersAndChangesCoreFieldsShouldThrowInvalidOperationException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var buyer = await SeedUserAsync(context, roleId: 1, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var otherProduct = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+        var package = await SeedPackageAsync(context, batch.Id, price: 100.00m, availableQuantity: 10);
+        await SeedOrderWithDetailAsync(new OrderWithDetailSeedArguments
+        {
+            Context = context,
+            BuyerId = buyer.Id,
+            BatchId = batch.Id,
+            PackageId = package.Id,
+            Quantity = 2,
+            UnitPrice = 100.00m,
+            PaymentStatus = "Pending"
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(otherProduct.Id, deliveryPoint.Id, package.Id);
+
+        // Raises ;THROW 50220
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenBaseProductIsNotOwnedByProducerShouldThrowUnauthorizedAccessException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var otherProducer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var ownProduct = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var foreignProduct = await SeedBaseProductAsync(context, otherProducer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = ownProduct.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(foreignProduct.Id, deliveryPoint.Id);
+
+        // Raises ;THROW 50202
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenDeliveryPointDoesNotExistShouldThrowArgumentException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(product.Id, deliveryPointId: 999999);
+
+        // Raises ;THROW 50203
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenDeletingPackageWithOrdersShouldThrowInvalidOperationException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var buyer = await SeedUserAsync(context, roleId: 1, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+        var orderedPackage = await SeedPackageAsync(context, batch.Id, price: 100.00m, availableQuantity: 10);
+        await SeedOrderWithDetailAsync(new OrderWithDetailSeedArguments
+        {
+            Context = context,
+            BuyerId = buyer.Id,
+            BatchId = batch.Id,
+            PackageId = orderedPackage.Id,
+            Quantity = 2,
+            UnitPrice = 100.00m,
+            PaymentStatus = "Paid"
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(product.Id, deliveryPoint.Id);
+
+        // Raises ;THROW 50222 (omits orderedPackage.Id)
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Theory]
+    [InlineData(150.00, 10)] // Price changed
+    [InlineData(100.00, 5)]  // AvailableQuantity reduced
+    public async Task TestUpdateBatchWhenModifyingLockedPackagePriceOrStockShouldThrowInvalidOperationException(
+        decimal newPrice,
+        int newAvailableQuantity)
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var buyer = await SeedUserAsync(context, roleId: 1, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+        var orderedPackage = await SeedPackageAsync(context, batch.Id, price: 100.00m, availableQuantity: 10);
+        await SeedOrderWithDetailAsync(new OrderWithDetailSeedArguments
+        {
+            Context = context,
+            BuyerId = buyer.Id,
+            BatchId = batch.Id,
+            PackageId = orderedPackage.Id,
+            Quantity = 2,
+            UnitPrice = 100.00m,
+            PaymentStatus = "Paid"
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(product.Id, deliveryPoint.Id, orderedPackage.Id);
+        request.Packages[0].Price = newPrice;
+        request.Packages[0].AvailableQuantity = newAvailableQuantity;
+
+        // Raises ;THROW 50222
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenTotalInventoryIsBelowMinimumGoalShouldThrowArgumentException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var deliveryPoint = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context,
+            BaseProductId = product.Id,
+            ProducerId = producer.Id,
+            DeliveryPointId = deliveryPoint.Id
+        });
+
+        var repository = CreateRepository(context);
+        var request = BuildValidSaveBatchRequest(product.Id, deliveryPoint.Id);
+        request.MinimumGoal = 50;
+        request.Packages[0].AvailableQuantity = 5;
+
+        // Raises ;THROW 50223
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.UpdateBatchAsync(batch.Id, producer.Id, request));
+    }
+
+    [Fact]
+    public async Task TestUpdateBatchWhenCancellationRequestedShouldThrowOperationCanceledException()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repository = CreateRepository(context);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var request = BuildValidSaveBatchRequest(baseProductId: 1, deliveryPointId: 1);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.UpdateBatchAsync(batchId: 1, producerId: 1, request, cts.Token));
+    }
+
+    #endregion
+    
     #region CancelBatchAsync
 
     [Fact]
@@ -926,6 +1384,71 @@ public class BatchRepositoryTest(DatabaseFixture fixture)
 
         context.Orders.Add(order);
         await context.SaveChangesAsync();
+    }
+    
+    private static SaveBatchRequestDto BuildValidSaveBatchRequest(
+        int baseProductId,
+        int deliveryPointId,
+        int? packageId = null)
+    {
+        return new SaveBatchRequestDto
+        {
+            BaseProductId = baseProductId,
+            DeliveryPointId = deliveryPointId,
+            BatchName = "Lote Editado",
+            Description = "Descripción actualizada",
+            MinimumGoal = 5,
+            Deadline = DateTime.UtcNow.AddDays(7),
+            Packages =
+            [
+                new SaveBatchPackageDto
+                {
+                    PackageId = packageId,
+                    PackageName = "Paquete Principal",
+                    Content = "Contenido estándar",
+                    Price = 100.00m,
+                    AvailableQuantity = 10
+                }
+            ]
+        };
+    }
+
+    private sealed class OrderWithDetailSeedArguments
+    {
+        public required TequioDbContext Context { get; init; }
+        public required int BuyerId { get; init; }
+        public required int BatchId { get; init; }
+        public required int PackageId { get; init; }
+        public required int Quantity { get; init; }
+        public required decimal UnitPrice { get; init; }
+        public required string PaymentStatus { get; init; }
+    }
+
+    private static async Task SeedOrderWithDetailAsync(OrderWithDetailSeedArguments arguments)
+    {
+        var order = new Order
+        {
+            BuyerId = arguments.BuyerId,
+            BatchId = arguments.BatchId,
+            TransactionDate = DateTime.UtcNow,
+            TotalPaid = arguments.Quantity * arguments.UnitPrice,
+            PaymentStatus = arguments.PaymentStatus,
+            DeliveryStatus = "Pending"
+        };
+
+        arguments.Context.Orders.Add(order);
+        await arguments.Context.SaveChangesAsync();
+
+        var detail = new OrderDetail
+        {
+            OrderId = order.Id,
+            PackageId = arguments.PackageId,
+            Quantity = arguments.Quantity,
+            UnitPrice = arguments.UnitPrice
+        };
+
+        arguments.Context.OrderDetails.Add(detail);
+        await arguments.Context.SaveChangesAsync();
     }
 
     #endregion

@@ -40,6 +40,20 @@ namespace Tequio.Domain.Repositories
             CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Updates an active batch owned by the producer and returns the refreshed batch detail.
+        /// </summary>
+        /// <param name="batchId">Batch identifier to update.</param>
+        /// <param name="producerId">Authenticated producer identifier.</param>
+        /// <param name="dto">Updated batch and package data.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The updated batch detail including its packages.</returns>
+        Task<BatchDetailResponseDto> UpdateBatchAsync(
+            int batchId,
+            int producerId,
+            SaveBatchRequestDto dto,
+            CancellationToken cancellationToken = default);
+        
+        /// <summary>
         /// Evaluates closing rules for a specific batch.
         /// </summary>
         /// <param name="batchId">Batch identifier to evaluate.</param>
