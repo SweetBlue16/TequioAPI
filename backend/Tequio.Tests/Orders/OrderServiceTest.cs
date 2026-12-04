@@ -109,6 +109,8 @@ namespace Tequio.Tests.Orders
             Assert.Equal("Bolsa de Café 1kg", capturedReceipt.Packages[0].PackageName);
             Assert.Equal(2, capturedReceipt.Packages[0].Quantity);
             Assert.Equal(240.00m, capturedReceipt.Packages[0].Subtotal);
+            Assert.Equal("Don José Hernández", capturedReceipt.ProducerName);
+            Assert.NotEqual(default, capturedReceipt.PurchaseDate);
         }
 
         [Fact]
@@ -386,7 +388,8 @@ namespace Tequio.Tests.Orders
                             Price = 120.00m,
                             AvailableQuantity = 10
                         }
-                    }
+                    },
+                    ProducerName = "Don José Hernández"
                 });
         }
 

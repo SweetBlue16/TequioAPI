@@ -21,6 +21,16 @@
         public string OrderFolio { get; set; } = string.Empty;
 
         /// <summary>
+        /// Gets or sets the full name of the producer who owns the purchased batch.
+        /// </summary>
+        public string ProducerName { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the date when the purchase was confirmed.
+        /// </summary>
+        public DateTime PurchaseDate { get; set; } = DateTime.UtcNow;
+
+        /// <summary>
         /// Gets or sets the list of purchased packages included in the order.
         /// </summary>
         public List<OrderReceiptPackageItemDto> Packages { get; set; } = new();

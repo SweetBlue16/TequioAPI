@@ -314,6 +314,8 @@ namespace Tequio.Domain.Services
                 BuyerEmail = buyerProfile.Email.Trim(),
                 BuyerName = BuildFullBuyerName(buyerProfile),
                 OrderFolio = orderFolio,
+                ProducerName = batchDetail?.ProducerName ?? string.Empty,
+                PurchaseDate = DateTime.UtcNow,
                 Packages = packages,
                 TotalAmount = atomicOrder.TotalPaid,
                 DeliveryPointName = batchDetail?.DeliveryPointName ?? string.Empty,

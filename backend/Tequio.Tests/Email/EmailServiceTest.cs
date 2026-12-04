@@ -161,6 +161,11 @@ public sealed class EmailServiceTest
         Assert.Contains("#18110A", sentMessage.HtmlBody);
         Assert.Contains("#D9481E", sentMessage.HtmlBody);
         Assert.Contains("#1E6F43", sentMessage.HtmlBody);
+        Assert.Contains("3 de diciembre de 2026", sentMessage.TextBody);
+        Assert.Contains("Don José Hernández", sentMessage.TextBody);
+        Assert.Contains(
+            sentMessage.BodyParts,
+            part => part.ContentId == EmailTemplateProvider.BrandLogoContentId);
     }
 
     /// <summary>
@@ -293,7 +298,9 @@ public sealed class EmailServiceTest
             DeliveryPointName = "Mercado Jáuregui",
             DeliveryPointAddress = "Revolución 120, Centro, Xalapa, 91000",
             DeliveryPointBusinessHours = "Sábados de 09:00 a 14:00",
-            DeliveryCode = "TQ-A1B2C3D4E5F6"
+            DeliveryCode = "TQ-A1B2C3D4E5F6",
+            ProducerName = "Don José Hernández",
+            PurchaseDate = new DateTime(2026, 12, 3, 18, 0, 0, DateTimeKind.Utc)
         };
     }
 }

@@ -15,6 +15,7 @@ namespace Tequio.Infrastructure.Email;
 public sealed class EmailService : IEmailService
 {
     private const string DeliveryErrorMessage = "No fue posible enviar el correo en este momento.";
+    private const string BrandLogoResourceName = "Tequio.Infrastructure.Email.Assets.tequioLogoTexto.png";
 
     private readonly EmailOptions _options;
     private readonly IEmailTemplateProvider _templateProvider;
@@ -209,20 +210,46 @@ public sealed class EmailService : IEmailService
 
     private MimeMessage CreateMessage(string? recipientName, string recipientEmail, EmailContent content)
     {
+        var bodyBuilder = new BodyBuilder
+        {
+            TextBody = content.PlainTextBody,
+            HtmlBody = content.HtmlBody
+        };
+
+        AttachBrandLogo(bodyBuilder);
+
         var message = new MimeMessage
         {
             Subject = content.Subject,
-            Body = new BodyBuilder
-            {
-                TextBody = content.PlainTextBody,
-                HtmlBody = content.HtmlBody
-            }.ToMessageBody()
+            Body = bodyBuilder.ToMessageBody()
         };
 
         message.From.Add(new MailboxAddress(_options.FromName, _options.FromAddress));
         message.To.Add(new MailboxAddress(recipientName ?? string.Empty, recipientEmail));
 
         return message;
+    }
+
+    private static void AttachBrandLogo(BodyBuilder bodyBuilder)
+    {
+        using Stream? logoStream = typeof(EmailService).Assembly
+            .GetManifestResourceStream(BrandLogoResourceName);
+
+        if (logoStream is null)
+        {
+            return;
+        }
+
+        using var memoryStream = new MemoryStream();
+        logoStream.CopyTo(memoryStream);
+
+        MimeEntity logoResource = bodyBuilder.LinkedResources.Add(
+            "tequioLogoTexto.png",
+            memoryStream.ToArray(),
+            new ContentType("image", "png"));
+
+        logoResource.ContentId = EmailTemplateProvider.BrandLogoContentId;
+        logoResource.ContentDisposition = new ContentDisposition(ContentDisposition.Inline);
     }
 
     private EmailDeliveryException CreateDeliveryException(string technicalMessage, Exception exception)
