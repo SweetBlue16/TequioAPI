@@ -4,12 +4,13 @@ using MailKit.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
+using Tequio.Domain.Dtos;
 using Tequio.Domain.Email;
 
 namespace Tequio.Infrastructure.Email;
 
 /// <summary>
-/// Delivers localized security code emails through an authenticated SMTP connection.
+/// Delivers security code and order receipt emails through an authenticated SMTP connection.
 /// </summary>
 public sealed class EmailService : IEmailService
 {
@@ -44,18 +45,63 @@ public sealed class EmailService : IEmailService
         SecurityCodeEmailRequest request,
         CancellationToken cancellationToken = default)
     {
-        ValidateRequest(request);
+        ValidateSecurityCodeRequest(request);
 
-        var content = _templateProvider.CreateSecurityCodeEmail(request);
-        var message = CreateMessage(request, content);
-        var securityOption = _options.UseStartTls
-            ? SecureSocketOptions.StartTls
-            : SecureSocketOptions.None;
+        EmailContent content = _templateProvider.CreateSecurityCodeEmail(request);
+        MimeMessage message = CreateMessage(request.RecipientName, request.RecipientEmail, content);
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("Solicitud de envío de correo de código de seguridad para {EmailType}.", request.Type);
+            _logger.LogInformation(
+                "Solicitud de envío de correo de código de seguridad para {EmailType}.",
+                request.Type);
         }
+
+        await SendMimeMessageAsync(message, cancellationToken);
+
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation(
+                "Código de seguridad enviado para {EmailType}.",
+                request.Type);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SendOrderReceiptEmailAsync(
+        OrderReceiptEmailDto receiptData,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateOrderReceiptData(receiptData);
+
+        EmailContent content = _templateProvider.CreateOrderReceiptEmail(receiptData);
+        MimeMessage message = CreateMessage(receiptData.BuyerName, receiptData.BuyerEmail, content);
+
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation(
+                "Solicitud de envío de comprobante electrónico para la orden {OrderFolio}.",
+                receiptData.OrderFolio);
+        }
+
+        await SendMimeMessageAsync(message, cancellationToken);
+
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation(
+                "Comprobante electrónico enviado correctamente para la orden {OrderFolio}.",
+                receiptData.OrderFolio);
+        }
+    }
+
+    private async Task SendMimeMessageAsync(
+            MimeMessage message,
+            CancellationToken cancellationToken)
+    {
+        SecureSocketOptions securityOption = _options.UseStartTls
+            ? SecureSocketOptions.StartTls
+            : SecureSocketOptions.None;
+
         using var smtpClient = _smtpClientFactory.Create();
 
         try
@@ -71,11 +117,6 @@ public sealed class EmailService : IEmailService
                 cancellationToken);
             await smtpClient.SendAsync(message, cancellationToken);
             await smtpClient.DisconnectAsync(true, cancellationToken);
-
-            if (_logger.IsEnabled(LogLevel.Information))
-            {
-                _logger.LogInformation("Código de seguridad enviado para {EmailType}.", request.Type);
-            }
         }
         catch (AuthenticationException exception)
         {
@@ -103,16 +144,11 @@ public sealed class EmailService : IEmailService
         }
     }
 
-    private static void ValidateRequest(SecurityCodeEmailRequest request)
+    private static void ValidateSecurityCodeRequest(SecurityCodeEmailRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (string.IsNullOrWhiteSpace(request.RecipientEmail) ||
-            !request.RecipientEmail.Contains('@', StringComparison.Ordinal) ||
-            !MailboxAddress.TryParse(request.RecipientEmail, out _))
-        {
-            throw new ArgumentException("El correo electrónico del destinatario no es válido.", nameof(request));
-        }
+        ValidateRecipientEmail(request.RecipientEmail, nameof(request));
 
         if (string.IsNullOrWhiteSpace(request.VerificationCode) ||
             request.VerificationCode.Length != 6 ||
@@ -132,7 +168,46 @@ public sealed class EmailService : IEmailService
         }
     }
 
-    private MimeMessage CreateMessage(SecurityCodeEmailRequest request, EmailContent content)
+    private static void ValidateOrderReceiptData(OrderReceiptEmailDto receiptData)
+    {
+        ArgumentNullException.ThrowIfNull(receiptData);
+
+        ValidateRecipientEmail(receiptData.BuyerEmail, nameof(receiptData));
+
+        if (string.IsNullOrWhiteSpace(receiptData.OrderFolio))
+        {
+            throw new ArgumentException("El folio de la orden es obligatorio.", nameof(receiptData));
+        }
+
+        if (string.IsNullOrWhiteSpace(receiptData.DeliveryCode))
+        {
+            throw new ArgumentException("El código de entrega es obligatorio.", nameof(receiptData));
+        }
+
+        if (receiptData.Packages is null || receiptData.Packages.Count == 0)
+        {
+            throw new ArgumentException(
+                "El comprobante debe incluir al menos un paquete comprado.",
+                nameof(receiptData));
+        }
+
+        if (receiptData.TotalAmount <= 0)
+        {
+            throw new ArgumentException("El monto total de la orden debe ser mayor que cero.", nameof(receiptData));
+        }
+    }
+
+    private static void ValidateRecipientEmail(string recipientEmail, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(recipientEmail) ||
+            !recipientEmail.Contains('@', StringComparison.Ordinal) ||
+            !MailboxAddress.TryParse(recipientEmail, out _))
+        {
+            throw new ArgumentException("El correo electrónico del destinatario no es válido.", paramName);
+        }
+    }
+
+    private MimeMessage CreateMessage(string? recipientName, string recipientEmail, EmailContent content)
     {
         var message = new MimeMessage
         {
@@ -145,7 +220,7 @@ public sealed class EmailService : IEmailService
         };
 
         message.From.Add(new MailboxAddress(_options.FromName, _options.FromAddress));
-        message.To.Add(new MailboxAddress(request.RecipientName, request.RecipientEmail));
+        message.To.Add(new MailboxAddress(recipientName ?? string.Empty, recipientEmail));
 
         return message;
     }

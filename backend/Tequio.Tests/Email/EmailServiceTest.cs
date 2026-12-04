@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -6,6 +5,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MimeKit;
 using Moq;
+using System.Net;
+using System.Net.Sockets;
+using Tequio.Domain.Dtos;
 using Tequio.Domain.Email;
 using Tequio.Infrastructure.Email;
 using Xunit;
@@ -24,10 +26,10 @@ public sealed class EmailServiceTest
     public async Task TestSendSecurityCodeWithValidDataShouldSendMultipartEmailUsingStartTls()
     {
         MimeMessage? sentMessage = null;
-        var cancellationToken = new CancellationTokenSource().Token;
-        var smtpClient = CreateSuccessfulSmtpClient(message => sentMessage = message);
-        var service = CreateService(smtpClient.Object);
-        var request = CreateRequest();
+        CancellationToken cancellationToken = new CancellationTokenSource().Token;
+        Mock<ISmtpClient> smtpClient = CreateSuccessfulSmtpClient(message => sentMessage = message);
+        EmailService service = CreateService(smtpClient.Object);
+        SecurityCodeEmailRequest request = CreateRequest();
 
         await service.SendSecurityCodeAsync(request, cancellationToken);
 
@@ -64,10 +66,10 @@ public sealed class EmailServiceTest
     public async Task TestSendSecurityCodeWithInvalidCodeShouldRejectRequest(string verificationCode)
     {
         var smtpClientFactory = new Mock<ISmtpClientFactory>();
-        var service = CreateService(smtpClientFactory.Object);
-        var request = CreateRequest(verificationCode);
+        EmailService service = CreateService(smtpClientFactory.Object);
+        SecurityCodeEmailRequest request = CreateRequest(verificationCode);
 
-        var exception = await Assert.ThrowsAsync<ArgumentException>(
+        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
             () => service.SendSecurityCodeAsync(request, CancellationToken.None));
 
         Assert.Contains("6 dígitos", exception.Message);
@@ -81,7 +83,7 @@ public sealed class EmailServiceTest
     public async Task TestSendSecurityCodeWithInvalidEmailShouldRejectRequest()
     {
         var smtpClientFactory = new Mock<ISmtpClientFactory>();
-        var service = CreateService(smtpClientFactory.Object);
+        EmailService service = CreateService(smtpClientFactory.Object);
         var request = new SecurityCodeEmailRequest
         {
             RecipientEmail = "invalid-email",
@@ -89,7 +91,7 @@ public sealed class EmailServiceTest
             Type = SecurityCodeEmailType.AccountVerification
         };
 
-        var exception = await Assert.ThrowsAsync<ArgumentException>(
+        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
             () => service.SendSecurityCodeAsync(request, CancellationToken.None));
 
         Assert.Contains("correo electrónico", exception.Message);
@@ -110,9 +112,9 @@ public sealed class EmailServiceTest
                 It.IsAny<SecureSocketOptions>(),
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new SocketException());
-        var service = CreateService(smtpClient.Object);
+        EmailService service = CreateService(smtpClient.Object);
 
-        var exception = await Assert.ThrowsAsync<EmailDeliveryException>(
+        EmailDeliveryException exception = await Assert.ThrowsAsync<EmailDeliveryException>(
             () => service.SendSecurityCodeAsync(
                 CreateRequest(),
                 CancellationToken.None));
@@ -120,6 +122,83 @@ public sealed class EmailServiceTest
         Assert.Equal("No fue posible enviar el correo en este momento.", exception.Message);
         Assert.IsType<SocketException>(exception.InnerException);
         Assert.DoesNotContain("smtp.gmail.com", exception.Message);
+    }
+
+    /// <summary>
+    /// Verifies HTML order receipt composition using the official Tequio palette and STARTTLS delivery.
+    /// </summary>
+    [Fact]
+    public async Task TestSendOrderReceiptEmailWithValidDataShouldSendHtmlReceiptUsingStartTls()
+    {
+        MimeMessage? sentMessage = null;
+        CancellationToken cancellationToken = new CancellationTokenSource().Token;
+        Mock<ISmtpClient> smtpClient = CreateSuccessfulSmtpClient(message => sentMessage = message);
+        EmailService service = CreateService(smtpClient.Object);
+        OrderReceiptEmailDto receipt = CreateReceiptRequest();
+
+        await service.SendOrderReceiptEmailAsync(receipt, cancellationToken);
+
+        smtpClient.Verify(
+            client => client.ConnectAsync(
+                "smtp.gmail.com",
+                587,
+                SecureSocketOptions.StartTls,
+                cancellationToken),
+            Times.Once);
+        smtpClient.Verify(client => client.DisconnectAsync(true, cancellationToken), Times.Once);
+
+        Assert.NotNull(sentMessage);
+        Assert.Equal("comprador@tequio.mx", sentMessage.To.Mailboxes.Single().Address);
+        Assert.Contains("TQ-000099", sentMessage.Subject);
+        Assert.Contains("Bolsa de Café 1kg", sentMessage.TextBody);
+        Assert.Contains("Sábados de 09:00 a 14:00", sentMessage.TextBody);
+        Assert.Contains("TQ-000099", sentMessage.HtmlBody);
+        Assert.Contains(WebUtility.HtmlEncode("Bolsa de Café 1kg"), sentMessage.HtmlBody);
+        Assert.Contains("TQ-A1B2C3D4E5F6", sentMessage.HtmlBody);
+        Assert.Contains(WebUtility.HtmlEncode("Sábados de 09:00 a 14:00"), sentMessage.HtmlBody);
+        Assert.Contains("#FFFDF9", sentMessage.HtmlBody);
+        Assert.Contains("#FFFFFF", sentMessage.HtmlBody);
+        Assert.Contains("#18110A", sentMessage.HtmlBody);
+        Assert.Contains("#D9481E", sentMessage.HtmlBody);
+        Assert.Contains("#1E6F43", sentMessage.HtmlBody);
+    }
+
+    /// <summary>
+    /// Verifies that SMTP protocol errors during receipt delivery are wrapped safely.
+    /// </summary>
+    [Fact]
+    public async Task TestSendOrderReceiptEmailWithSmtpProtocolErrorShouldThrowSafeEmailDeliveryException()
+    {
+        var smtpClient = new Mock<ISmtpClient>();
+        smtpClient
+            .Setup(client => client.ConnectAsync(
+                It.IsAny<string>(),
+                It.IsAny<int>(),
+                It.IsAny<SecureSocketOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        smtpClient
+            .Setup(client => client.AuthenticateAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        smtpClient
+            .Setup(client => client.SendAsync(
+                It.IsAny<MimeMessage>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<ITransferProgress>()))
+            .ThrowsAsync(new SmtpProtocolException("Unexpected SMTP server response."));
+
+        EmailService service = CreateService(smtpClient.Object);
+
+        EmailDeliveryException exception = await Assert.ThrowsAsync<EmailDeliveryException>(
+            () => service.SendOrderReceiptEmailAsync(
+                CreateReceiptRequest(),
+                CancellationToken.None));
+
+        Assert.Equal("No fue posible enviar el correo en este momento.", exception.Message);
+        Assert.IsType<SmtpProtocolException>(exception.InnerException);
     }
 
     private static EmailService CreateService(ISmtpClient smtpClient)
@@ -132,7 +211,7 @@ public sealed class EmailServiceTest
 
     private static EmailService CreateService(ISmtpClientFactory smtpClientFactory)
     {
-        var options = Options.Create(new EmailOptions
+        IOptions<EmailOptions> options = Options.Create(new EmailOptions
         {
             Host = "smtp.gmail.com",
             Port = 587,
@@ -191,6 +270,30 @@ public sealed class EmailServiceTest
             RecipientName = "Rodrigo",
             VerificationCode = verificationCode,
             Type = SecurityCodeEmailType.AccountVerification
+        };
+    }
+
+    private static OrderReceiptEmailDto CreateReceiptRequest()
+    {
+        return new OrderReceiptEmailDto
+        {
+            BuyerEmail = "comprador@tequio.mx",
+            BuyerName = "María López",
+            OrderFolio = "TQ-000099",
+            Packages = new List<OrderReceiptPackageItemDto>
+                {
+                    new()
+                    {
+                        PackageName = "Bolsa de Café 1kg",
+                        Quantity = 2,
+                        Subtotal = 240.00m
+                    }
+                },
+            TotalAmount = 240.00m,
+            DeliveryPointName = "Mercado Jáuregui",
+            DeliveryPointAddress = "Revolución 120, Centro, Xalapa, 91000",
+            DeliveryPointBusinessHours = "Sábados de 09:00 a 14:00",
+            DeliveryCode = "TQ-A1B2C3D4E5F6"
         };
     }
 }

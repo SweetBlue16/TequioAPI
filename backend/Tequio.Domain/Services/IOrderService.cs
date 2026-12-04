@@ -1,6 +1,9 @@
 ﻿using Microsoft.Extensions.Logging;
 using System.Globalization;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using Tequio.Domain.Dtos;
+using Tequio.Domain.Email;
 using Tequio.Domain.Repositories;
 
 namespace Tequio.Domain.Services
@@ -55,6 +58,9 @@ namespace Tequio.Domain.Services
 
         private readonly IOrderRepository _orderRepository;
         private readonly IStripePaymentService _stripePaymentService;
+        private readonly IEmailService _emailService;
+        private readonly IUserRepository _userRepository;
+        private readonly IBatchRepository _batchRepository;
         private readonly ILogger<OrderService> _logger;
 
         /// <summary>
@@ -62,14 +68,23 @@ namespace Tequio.Domain.Services
         /// </summary>
         /// <param name="orderRepository">Order stored-procedure repository.</param>
         /// <param name="stripePaymentService">Stripe Sandbox payment gateway service.</param>
+        /// <param name="emailService">Asynchronous SMTP email delivery service.</param>
+        /// <param name="userRepository">User profile repository for buyer contact details.</param>
+        /// <param name="batchRepository">Batch repository for package and delivery point details.</param>
         /// <param name="logger">Service logger.</param>
         public OrderService(
             IOrderRepository orderRepository,
             IStripePaymentService stripePaymentService,
+            IEmailService emailService,
+            IUserRepository userRepository,
+            IBatchRepository batchRepository,
             ILogger<OrderService> logger)
         {
             _orderRepository = orderRepository;
             _stripePaymentService = stripePaymentService;
+            _emailService = emailService;
+            _userRepository = userRepository;
+            _batchRepository = batchRepository;
             _logger = logger;
         }
 
@@ -148,6 +163,8 @@ namespace Tequio.Domain.Services
                     "Tu pago fue rechazado. El inventario reservado se devolvió correctamente.");
             }
 
+            await TrySendOrderReceiptEmailAsync(buyerId, request, atomicOrder, cancellationToken);
+
             return new CreateOrderResponseDto
             {
                 OrderId = atomicOrder.OrderId,
@@ -193,6 +210,192 @@ namespace Tequio.Domain.Services
                 request.DeliveryCode,
                 producerId,
                 cancellationToken);
+        }
+
+        /// <summary>
+        /// Attempts to send the HTML receipt email without ever reverting a confirmed order on SMTP failures.
+        /// </summary>
+        private async Task TrySendOrderReceiptEmailAsync(
+            int buyerId,
+            CreateOrderRequestDto request,
+            AtomicOrderResultDto atomicOrder,
+            CancellationToken cancellationToken)
+        {
+            string orderFolio = FormatOrderFolio(atomicOrder.OrderId);
+
+            try
+            {
+                OrderReceiptEmailDto? receiptData = await BuildOrderReceiptEmailDtoAsync(
+                    buyerId,
+                    request,
+                    atomicOrder,
+                    orderFolio,
+                    cancellationToken);
+
+                if (receiptData is null)
+                {
+                    _logger.LogWarning(
+                        "No se envió el comprobante de la orden {OrderFolio} porque faltan datos del comprador.",
+                        orderFolio);
+                    return;
+                }
+
+                await _emailService.SendOrderReceiptEmailAsync(receiptData, cancellationToken);
+            }
+            catch (EmailDeliveryException exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "No se pudo enviar el comprobante por correo para la orden {OrderFolio} tras confirmar el pago.",
+                    orderFolio);
+            }
+            catch (AuthenticationException exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "Error de autenticación SMTP al enviar el comprobante de la orden {OrderFolio}.",
+                    orderFolio);
+            }
+            catch (SocketException exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "Error de conexión SMTP al enviar el comprobante de la orden {OrderFolio}.",
+                    orderFolio);
+            }
+            catch (IOException exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "Error de red al enviar el comprobante de la orden {OrderFolio}.",
+                    orderFolio);
+            }
+            catch (KeyNotFoundException exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "No se encontraron datos complementarios para enviar el comprobante de la orden {OrderFolio}.",
+                    orderFolio);
+            }
+            catch (ArgumentException exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Los datos del comprobante de la orden {OrderFolio} no son válidos para envío por correo.",
+                    orderFolio);
+            }
+        }
+
+        /// <summary>
+        /// Composes the receipt DTO using buyer profile and batch delivery point details.
+        /// </summary>
+        private async Task<OrderReceiptEmailDto?> BuildOrderReceiptEmailDtoAsync(
+            int buyerId,
+            CreateOrderRequestDto request,
+            AtomicOrderResultDto atomicOrder,
+            string orderFolio,
+            CancellationToken cancellationToken)
+        {
+            UserProfileDto? buyerProfile = await _userRepository.GetUserProfileAsync(buyerId);
+
+            if (buyerProfile is null || string.IsNullOrWhiteSpace(buyerProfile.Email))
+            {
+                return null;
+            }
+
+            BatchDetailResponseDto? batchDetail = await _batchRepository.GetBatchByIdAsync(
+                request.BatchId,
+                cancellationToken);
+
+            List<OrderReceiptPackageItemDto> packages = BuildReceiptPackages(request.Packages, batchDetail);
+
+            return new OrderReceiptEmailDto
+            {
+                BuyerEmail = buyerProfile.Email.Trim(),
+                BuyerName = BuildFullBuyerName(buyerProfile),
+                OrderFolio = orderFolio,
+                Packages = packages,
+                TotalAmount = atomicOrder.TotalPaid,
+                DeliveryPointName = batchDetail?.DeliveryPointName ?? string.Empty,
+                DeliveryPointAddress = FormatDeliveryPointAddress(batchDetail),
+                DeliveryPointBusinessHours = batchDetail?.DeliveryPointBusinessHours ?? string.Empty,
+                DeliveryCode = atomicOrder.DeliveryCode
+            };
+        }
+
+        private static List<OrderReceiptPackageItemDto> BuildReceiptPackages(
+            List<OrderPackageItemDto> requestedPackages,
+            BatchDetailResponseDto? batchDetail)
+        {
+            Dictionary<int, BatchPackageResponseDto> packagesById = batchDetail?.Packages
+                .ToDictionary(package => package.PackageId)
+                ?? new Dictionary<int, BatchPackageResponseDto>();
+
+            var items = new List<OrderReceiptPackageItemDto>();
+
+            foreach (OrderPackageItemDto requested in requestedPackages)
+            {
+                if (packagesById.TryGetValue(requested.PackageId, out BatchPackageResponseDto? matchedPackage))
+                {
+                    items.Add(new OrderReceiptPackageItemDto
+                    {
+                        PackageName = matchedPackage.PackageName,
+                        Quantity = requested.Quantity,
+                        Subtotal = matchedPackage.Price * requested.Quantity
+                    });
+                }
+                else
+                {
+                    items.Add(new OrderReceiptPackageItemDto
+                    {
+                        PackageName = $"Paquete #{requested.PackageId}",
+                        Quantity = requested.Quantity,
+                        Subtotal = 0m
+                    });
+                }
+            }
+
+            return items;
+        }
+
+        private static string BuildFullBuyerName(UserProfileDto buyerProfile)
+        {
+            string[] parts = new[]
+            {
+                buyerProfile.FirstName,
+                buyerProfile.PaternalLastName,
+                buyerProfile.MaternalLastName ?? string.Empty
+            };
+
+            return string.Join(
+                " ",
+                parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part.Trim()));
+        }
+
+        private static string FormatDeliveryPointAddress(BatchDetailResponseDto? batchDetail)
+        {
+            if (batchDetail is null)
+            {
+                return string.Empty;
+            }
+
+            string streetAndNumber = $"{batchDetail.DeliveryPointStreet} {batchDetail.DeliveryPointNumber}".Trim();
+            string[] parts = new[]
+            {
+                streetAndNumber,
+                batchDetail.DeliveryPointNeighborhood,
+                batchDetail.DeliveryPointCity,
+                batchDetail.DeliveryPointZipCode
+            };
+
+            return string.Join(
+                ", ",
+                parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part.Trim()));
+        }
+
+        private static string FormatOrderFolio(int orderId)
+        {
+            return $"TQ-{orderId.ToString("D6", CultureInfo.InvariantCulture)}";
         }
 
         /// <summary>
