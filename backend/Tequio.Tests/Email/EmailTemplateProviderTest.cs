@@ -205,6 +205,9 @@ namespace Tequio.Tests.Email
             Assert.Contains("#D81B60", htmlBody);
             Assert.Contains("#00BFA5", htmlBody);
             Assert.Contains("#FF6D00", htmlBody);
+            Assert.Contains("content=\"light only\"", htmlBody);
+            Assert.Contains("background-image: linear-gradient(#FFFFFF, #FFFFFF)", htmlBody);
+            Assert.Contains("white-space: nowrap;", htmlBody);
         }
 
         private static SecurityCodeEmailRequest CreateRequest(SecurityCodeEmailType type, string languageCode)

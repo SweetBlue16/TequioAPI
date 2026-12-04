@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -208,30 +209,26 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
 
         string bodyContent = $"""
                 <tr>
-                    <td style="padding: 24px 28px 20px 28px; border-bottom: 1px solid #F0ECE4;">
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                            <tr>
-                                <td align="left" style="vertical-align: middle;">
-                                    {BuildBrandLogoHtml()}
-                                </td>
-                                <td align="right" style="vertical-align: middle;">
-                                    <span style="display: inline-block; padding: 6px 14px; background-color: #FFF4EE; border: 1px solid #D9481E; border-radius: 9999px; font-size: 14px; font-weight: 700; color: #D9481E;">
-                                        {encodedBadge}
-                                    </span>
-                                </td>
-                            </tr>
-                        </table>
+                    <td style="padding: 24px 24px 20px 24px; border-bottom: 1px solid #F0ECE4; background-color: #FFFFFF; background-image: linear-gradient(#FFFFFF, #FFFFFF);">
+                        <div style="margin: 0 0 14px 0;">
+                            {BuildBrandLogoHtml()}
+                        </div>
+                        <div>
+                            <span style="display: inline-block; padding: 6px 14px; background-color: #FFF4EE; background-image: linear-gradient(#FFF4EE, #FFF4EE); border: 1px solid #D9481E; border-radius: 9999px; font-size: 14px; font-weight: 700; line-height: 1.2; color: #D9481E; white-space: nowrap;">
+                                {encodedBadge}
+                            </span>
+                        </div>
                     </td>
                 </tr>
                 <tr>
-                    <td style="padding: 28px;">
+                    <td style="padding: 24px; background-color: #FFFFFF; background-image: linear-gradient(#FFFFFF, #FFFFFF);">
                         <p style="margin: 0 0 10px 0; font-size: 18px; font-weight: 700; line-height: 1.35; color: #18110A;">
                             {encodedGreeting}
                         </p>
                         <p style="margin: 0 0 22px 0; font-size: 16px; font-weight: 400; line-height: 1.5; color: #63584F;">
                             {encodedIntroduction}
                         </p>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; border: 2px solid #D9481E; border-radius: 14px; margin-bottom: 20px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; background-image: linear-gradient(#FFFDF9, #FFFDF9); border: 2px solid #D9481E; border-radius: 14px; margin-bottom: 20px;">
                             <tr>
                                 <td style="padding: 22px 16px; text-align: center;">
                                     <p style="margin: 0 0 8px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #63584F;">
@@ -243,7 +240,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                                 </td>
                             </tr>
                         </table>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFF9E6; border: 1px solid #FFB703; border-left: 4px solid #FFB703; border-radius: 14px; margin-bottom: 20px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFF9E6; background-image: linear-gradient(#FFF9E6, #FFF9E6); border: 1px solid #FFB703; border-left: 4px solid #FFB703; border-radius: 14px; margin-bottom: 20px;">
                             <tr>
                                 <td style="padding: 14px 16px; font-size: 15px; font-weight: 500; line-height: 1.5; color: #18110A;">
                                     {encodedExpiration}
@@ -258,6 +255,45 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                 """;
 
         return BuildBrandedEmailShell(languageCode, encodedTitle, bodyContent, encodedFooter);
+    }
+
+    private static string CreateOrderReceiptPlainTextBody(
+            string greeting,
+            OrderReceiptEmailDto receiptData,
+            string producerName,
+            string formattedDate,
+            string deliveryLocation,
+            string businessHours,
+            string formattedTotal)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine(greeting);
+        builder.AppendLine();
+        builder.AppendLine("Gracias por tu compra en Tequio. Aquí tienes tu comprobante electrónico.");
+        builder.AppendLine();
+        builder.AppendLine($"Folio de la orden: {receiptData.OrderFolio}");
+        builder.AppendLine($"Fecha de compra: {formattedDate}");
+        builder.AppendLine($"Productor: {producerName}");
+        builder.AppendLine($"Código de entrega: {receiptData.DeliveryCode}");
+        builder.AppendLine();
+        builder.AppendLine("Paquetes comprados:");
+
+        foreach (OrderReceiptPackageItemDto package in receiptData.Packages)
+        {
+            string lineSubtotal = FormatCurrency(package.Subtotal);
+            builder.AppendLine($"- {package.PackageName} (x{package.Quantity}): {lineSubtotal}");
+        }
+
+        builder.AppendLine();
+        builder.AppendLine($"Total pagado: {formattedTotal}");
+        builder.AppendLine();
+        builder.AppendLine("Punto de entrega:");
+        builder.AppendLine(deliveryLocation);
+        builder.AppendLine($"Horario de atención: {businessHours}");
+        builder.AppendLine();
+        builder.AppendLine("Muestra tu código de entrega al productor cuando recojas tu pedido.");
+
+        return builder.ToString();
     }
 
     private static string CreateOrderReceiptHtmlBody(
@@ -304,23 +340,19 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
 
         string bodyContent = $"""
                 <tr>
-                    <td style="padding: 24px 28px 20px 28px; border-bottom: 1px solid #F0ECE4;">
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                            <tr>
-                                <td align="left" style="vertical-align: middle;">
-                                    {BuildBrandLogoHtml()}
-                                </td>
-                                <td align="right" style="vertical-align: middle;">
-                                    <span style="display: inline-block; padding: 6px 14px; background-color: #EEF6F1; border: 1px solid #1E6F43; border-radius: 9999px; font-size: 14px; font-weight: 700; color: #1E6F43;">
-                                        Compra confirmada
-                                    </span>
-                                </td>
-                            </tr>
-                        </table>
-                        <h1 style="margin: 20px 0 14px 0; font-size: 26px; font-weight: 800; line-height: 1.25; color: #18110A;">
+                    <td style="padding: 24px 24px 20px 24px; border-bottom: 1px solid #F0ECE4; background-color: #FFFFFF; background-image: linear-gradient(#FFFFFF, #FFFFFF);">
+                        <div style="margin: 0 0 14px 0;">
+                            {BuildBrandLogoHtml()}
+                        </div>
+                        <div style="margin: 0 0 16px 0;">
+                            <span style="display: inline-block; padding: 6px 14px; background-color: #EEF6F1; background-image: linear-gradient(#EEF6F1, #EEF6F1); border: 1px solid #1E6F43; border-radius: 9999px; font-size: 14px; font-weight: 700; line-height: 1.2; color: #1E6F43; white-space: nowrap;">
+                                Compra confirmada
+                            </span>
+                        </div>
+                        <h1 style="margin: 0 0 14px 0; font-size: 26px; font-weight: 800; line-height: 1.25; color: #18110A;">
                             Tu comprobante de compra
                         </h1>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; border: 1px solid #F0ECE4; border-radius: 14px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; background-image: linear-gradient(#FFFDF9, #FFFDF9); border: 1px solid #F0ECE4; border-radius: 14px;">
                             <tr>
                                 <td style="padding: 14px 18px;">
                                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
@@ -355,14 +387,14 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                     </td>
                 </tr>
                 <tr>
-                    <td style="padding: 28px;">
+                    <td style="padding: 24px; background-color: #FFFFFF; background-image: linear-gradient(#FFFFFF, #FFFFFF);">
                         <p style="margin: 0 0 8px 0; font-size: 18px; font-weight: 700; line-height: 1.35; color: #18110A;">
                             {encodedGreeting}
                         </p>
                         <p style="margin: 0 0 24px 0; font-size: 16px; font-weight: 400; line-height: 1.5; color: #63584F;">
                             Registramos tu compra correctamente. Guarda este correo y muestra tu código al productor cuando recojas tu pedido.
                         </p>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #1E6F43; border-radius: 14px; margin-bottom: 28px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #1E6F43; background-image: linear-gradient(#1E6F43, #1E6F43); border-radius: 14px; margin-bottom: 28px;">
                             <tr>
                                 <td style="padding: 22px 20px; text-align: center; color: #FFFFFF;">
                                     <p style="margin: 0 0 8px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #FFFFFF;">
@@ -398,7 +430,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                                 {packageRows}
                             </tbody>
                         </table>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; border: 1px solid #F0ECE4; border-radius: 14px; margin-bottom: 28px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; background-image: linear-gradient(#FFFDF9, #FFFDF9); border: 1px solid #F0ECE4; border-radius: 14px; margin-bottom: 28px;">
                             <tr>
                                 <td style="padding: 16px 18px; font-size: 18px; font-weight: 800; color: #18110A;">
                                     Total pagado
@@ -411,7 +443,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                         <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 800; line-height: 1.25; color: #18110A;">
                             Punto de entrega
                         </h2>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; border: 1px solid #F0ECE4; border-radius: 14px; margin-bottom: 14px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; background-image: linear-gradient(#FFFDF9, #FFFDF9); border: 1px solid #F0ECE4; border-radius: 14px; margin-bottom: 14px;">
                             <tr>
                                 <td style="padding: 18px;">
                                     <p style="margin: 0 0 4px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #63584F;">
@@ -423,7 +455,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                                 </td>
                             </tr>
                         </table>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFF9E6; border: 1px solid #FFB703; border-left: 4px solid #FFB703; border-radius: 14px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFF9E6; background-image: linear-gradient(#FFF9E6, #FFF9E6); border: 1px solid #FFB703; border-left: 4px solid #FFB703; border-radius: 14px;">
                             <tr>
                                 <td style="padding: 16px 18px;">
                                     <p style="margin: 0 0 4px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #63584F;">
@@ -442,45 +474,63 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
         return BuildBrandedEmailShell("es", "Comprobante de compra Tequio", bodyContent, encodedFooter);
     }
 
+    private static string BuildBrandLogoHtml()
+    {
+        return "<span style=\"display: inline-block; padding: 6px 12px; background-color: #FFFFFF; " +
+            "background-image: linear-gradient(#FFFFFF, #FFFFFF); border-radius: 12px;\">" +
+            $"<img src=\"cid:{BrandLogoContentId}\" alt=\"Tequio\" height=\"34\" " +
+            "style=\"display: block; height: 34px; width: auto; max-width: 160px; border: 0; " +
+            "font-size: 24px; font-weight: 800; color: #18110A;\" />" +
+            "</span>";
+    }
+
     private static string BuildBrandedEmailShell(
             string languageCode,
             string encodedTitle,
             string bodyContent,
             string encodedFooter)
     {
-        return $"""
+        return $$"""
                 <!doctype html>
-                <html lang="{languageCode}">
+                <html lang="{{languageCode}}">
                 <head>
                     <meta charset="utf-8" />
                     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-                    <title>{encodedTitle}</title>
-                    <link href="{GoogleFontsUrl}" rel="stylesheet" />
+                    <meta name="color-scheme" content="light only" />
+                    <meta name="supported-color-schemes" content="light only" />
+                    <title>{{encodedTitle}}</title>
+                    <link href="{{GoogleFontsUrl}}" rel="stylesheet" />
+                    <style>
+                        :root {
+                            color-scheme: light only;
+                            supported-color-schemes: light only;
+                        }
+                    </style>
                 </head>
-                <body style="margin: 0; padding: 0; background-color: #FFFDF9; color: #18110A; font-family: {FontFamilyStack}; font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased;">
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; padding: 24px 12px;">
+                <body style="margin: 0; padding: 0; background-color: #FFFDF9; background-image: linear-gradient(#FFFDF9, #FFFDF9); color: #18110A; font-family: {{FontFamilyStack}}; font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFDF9; background-image: linear-gradient(#FFFDF9, #FFFDF9); padding: 20px 12px;">
                         <tr>
                             <td align="center">
-                                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 18px; border: 1px solid #F0ECE4; box-shadow: 0 6px 16px rgba(24, 17, 10, 0.04); overflow: hidden;">
+                                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; background-image: linear-gradient(#FFFFFF, #FFFFFF); border-radius: 18px; border: 1px solid #F0ECE4; box-shadow: 0 6px 16px rgba(24, 17, 10, 0.04); overflow: hidden;">
                                     <tr>
                                         <td style="padding: 0; line-height: 0; font-size: 0;">
                                             <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse;">
                                                 <tr>
-                                                    <td width="16.66%" height="8" style="background-color: #FFB703; height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
-                                                    <td width="16.66%" height="8" style="background-color: #D81B60; height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
-                                                    <td width="16.66%" height="8" style="background-color: #00BFA5; height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
-                                                    <td width="16.66%" height="8" style="background-color: #FF6D00; height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
-                                                    <td width="16.66%" height="8" style="background-color: #D9481E; height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
-                                                    <td width="16.70%" height="8" style="background-color: #1E6F43; height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
+                                                    <td width="16.66%" height="8" style="background-color: #FFB703; background-image: linear-gradient(#FFB703, #FFB703); height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
+                                                    <td width="16.66%" height="8" style="background-color: #D81B60; background-image: linear-gradient(#D81B60, #D81B60); height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
+                                                    <td width="16.66%" height="8" style="background-color: #00BFA5; background-image: linear-gradient(#00BFA5, #00BFA5); height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
+                                                    <td width="16.66%" height="8" style="background-color: #FF6D00; background-image: linear-gradient(#FF6D00, #FF6D00); height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
+                                                    <td width="16.66%" height="8" style="background-color: #D9481E; background-image: linear-gradient(#D9481E, #D9481E); height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
+                                                    <td width="16.70%" height="8" style="background-color: #1E6F43; background-image: linear-gradient(#1E6F43, #1E6F43); height: 8px; font-size: 0; line-height: 0;">&nbsp;</td>
                                                 </tr>
                                             </table>
                                         </td>
                                     </tr>
-                                    {bodyContent}
+                                    {{bodyContent}}
                                     <tr>
-                                        <td style="padding: 18px 28px; background-color: #FFFDF9; border-top: 1px solid #F0ECE4; text-align: center;">
+                                        <td style="padding: 18px 24px; background-color: #FFFDF9; background-image: linear-gradient(#FFFDF9, #FFFDF9); border-top: 1px solid #F0ECE4; text-align: center;">
                                             <p style="margin: 0; font-size: 14px; font-weight: 500; line-height: 1.5; color: #63584F;">
-                                                {encodedFooter}
+                                                {{encodedFooter}}
                                             </p>
                                         </td>
                                     </tr>
@@ -491,45 +541,6 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                 </body>
                 </html>
                 """;
-    }
-
-    private static string CreateOrderReceiptPlainTextBody(
-            string greeting,
-            OrderReceiptEmailDto receiptData,
-            string producerName,
-            string formattedDate,
-            string deliveryLocation,
-            string businessHours,
-            string formattedTotal)
-    {
-        var builder = new StringBuilder();
-        builder.AppendLine(greeting);
-        builder.AppendLine();
-        builder.AppendLine("Gracias por tu compra en Tequio. Aquí tienes tu comprobante electrónico.");
-        builder.AppendLine();
-        builder.AppendLine($"Folio de la orden: {receiptData.OrderFolio}");
-        builder.AppendLine($"Fecha de compra: {formattedDate}");
-        builder.AppendLine($"Productor: {producerName}");
-        builder.AppendLine($"Código de entrega: {receiptData.DeliveryCode}");
-        builder.AppendLine();
-        builder.AppendLine("Paquetes comprados:");
-
-        foreach (OrderReceiptPackageItemDto package in receiptData.Packages)
-        {
-            string lineSubtotal = FormatCurrency(package.Subtotal);
-            builder.AppendLine($"- {package.PackageName} (x{package.Quantity}): {lineSubtotal}");
-        }
-
-        builder.AppendLine();
-        builder.AppendLine($"Total pagado: {formattedTotal}");
-        builder.AppendLine();
-        builder.AppendLine("Punto de entrega:");
-        builder.AppendLine(deliveryLocation);
-        builder.AppendLine($"Horario de atención: {businessHours}");
-        builder.AppendLine();
-        builder.AppendLine("Muestra tu código de entrega al productor cuando recojas tu pedido.");
-
-        return builder.ToString();
     }
 
     private static string BuildDeliveryLocationText(string name, string address)
@@ -563,13 +574,6 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
     private static string FormatSpanishDate(DateTime purchaseDate)
     {
         return purchaseDate.ToString("d 'de' MMMM 'de' yyyy", MexicanCulture);
-    }
-
-    private static string BuildBrandLogoHtml()
-    {
-        return $"<img src=\"cid:{BrandLogoContentId}\" alt=\"Tequio\" height=\"36\" " +
-            "style=\"display: block; height: 36px; width: auto; max-width: 170px; border: 0; " +
-            "font-size: 24px; font-weight: 800; color: #18110A;\" />";
     }
 
     private static bool IsEnglish(string? languageCode)
