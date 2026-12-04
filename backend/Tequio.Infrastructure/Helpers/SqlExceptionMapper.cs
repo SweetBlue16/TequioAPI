@@ -84,6 +84,13 @@ namespace Tequio.Infrastructure.Helpers
                 50313 => new OrderConflictException(ErrorMessages.DeliveryCodeAlreadyUsed),
                 50314 => new OrderConflictException(ErrorMessages.OrderPaymentNotConfirmed),
                 50315 => new ArgumentException(ErrorMessages.InvalidOrderData),
+                50701 => new ArgumentException(ErrorMessages.InvalidMetricsProducerId),
+                50702 => new ArgumentException(ErrorMessages.InvalidMetricsDateRange),
+                50703 => new ArgumentException(ErrorMessages.InvalidMetricsCategoryId),
+                50704 => new ArgumentException(ErrorMessages.InvalidBatchId),
+                50705 => new ArgumentException(ErrorMessages.ManifestProducerIdRequired),
+                50706 => new KeyNotFoundException(ErrorMessages.ManifestBatchNotFound),
+                50707 => new UnauthorizedAccessException(ErrorMessages.ManifestAccessForbidden),
                 _ => new InvalidOperationException(ErrorMessages.DatabaseError)
             };
         }

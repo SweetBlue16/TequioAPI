@@ -91,5 +91,12 @@
         public const string DeliveryProducerUnauthorized = "No tienes permiso para validar la entrega de este lote.";
         public const string DeliveryCodeAlreadyUsed = "Este código de entrega ya fue utilizado anteriormente.";
         public const string OrderPaymentNotConfirmed = "La orden asociada aún no cuenta con un pago confirmado.";
+
+        public const string InvalidMetricsProducerId = "El identificador del productor no es válido.";
+        public const string InvalidMetricsDateRange = "La fecha inicial no puede ser posterior a la fecha final.";
+        public const string InvalidMetricsCategoryId = "El identificador de la categoría no es válido.";
+        public const string ManifestProducerIdRequired = "El identificador del productor es obligatorio para consultar el manifiesto.";
+        public const string ManifestBatchNotFound = "El lote solicitado no existe.";
+        public const string ManifestAccessForbidden = "No tienes permiso para consultar el manifiesto de un lote que no te pertenece.";
     }
 }
