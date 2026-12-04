@@ -60,6 +60,11 @@ namespace Tequio.Api.Middlewares
                 _logger.LogWarning(ex, "Validación incorrecta: {Message}", ex.Message);
                 await HandleExceptionAsync(context, HttpStatusCode.BadRequest, ex.Message);
             }
+            catch (ReportAccessForbiddenException ex)
+            {
+                _logger.LogWarning(ex, "Acceso prohibido al reporte: {Message}", ex.Message);
+                await HandleExceptionAsync(context, HttpStatusCode.Forbidden, ex.Message);
+            }
             catch (UnauthorizedAccessException ex)
             {
                 _logger.LogWarning(ex, "Acceso denegado: {Message}", ex.Message);

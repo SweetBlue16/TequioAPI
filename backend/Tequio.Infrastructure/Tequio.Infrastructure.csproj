@@ -18,6 +18,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
 	<PackageReference Include="Stripe.net" Version="48.0.0" />
+	<PackageReference Include="ClosedXML" Version="0.104.2" />
+	<PackageReference Include="QuestPDF" Version="2024.12.3" />
   </ItemGroup>
 
   <ItemGroup>

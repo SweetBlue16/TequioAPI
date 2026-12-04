@@ -1,23 +1,26 @@
+using Stripe;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Tequio.Api.Middlewares;
 using Tequio.Domain.Email;
 using Tequio.Domain.Repositories;
 using Tequio.Domain.Services;
 using Tequio.Domain.VerificationCodes;
+using Tequio.Infrastructure.Configuration;
 using Tequio.Infrastructure.Data;
 using Tequio.Infrastructure.Email;
 using Tequio.Infrastructure.Models;
 using Tequio.Infrastructure.Repositories;
 using Tequio.Infrastructure.Security;
 using Tequio.Infrastructure.Services;
-using Microsoft.Extensions.Options;
-using Stripe;
-using Tequio.Infrastructure.Configuration;
+using QuestPDF.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
+
+QuestPDF.Settings.License = LicenseType.Community;
 
 string[] allowedOrigins = GetAllowedOrigins(builder.Configuration);
 
@@ -176,6 +179,8 @@ builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IMetricsRepository, MetricsRepository>();
 builder.Services.AddScoped<IMetricsService, MetricsService>();
+builder.Services.AddScoped<IReportRepository, ReportRepository>();
+builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddSingleton<IVerificationCodeGenerator, VerificationCodeGenerator>();
 builder.Services.AddSingleton<IEmailTemplateProvider, EmailTemplateProvider>();
 builder.Services.AddSingleton<ISmtpClientFactory, SmtpClientFactory>();

@@ -90,7 +90,7 @@ namespace Tequio.Infrastructure.Helpers
                 50704 => new ArgumentException(ErrorMessages.InvalidBatchId),
                 50705 => new ArgumentException(ErrorMessages.ManifestProducerIdRequired),
                 50706 => new KeyNotFoundException(ErrorMessages.ManifestBatchNotFound),
-                50707 => new UnauthorizedAccessException(ErrorMessages.ManifestAccessForbidden),
+                50707 => new ReportAccessForbiddenException(ErrorMessages.ManifestAccessForbidden),
                 _ => new InvalidOperationException(ErrorMessages.DatabaseError)
             };
         }
