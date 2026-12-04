@@ -70,6 +70,11 @@
         public const string BatchNotFoundOrForbidden = "El lote no existe o no pertenece al productor especificado.";
         public const string BatchCannotBeCancelled = "Solo se pueden cancelar lotes que se encuentren activos.";
         public const string BatchHasPaidOrders = "No se puede cancelar el lote porque ya cuenta con órdenes pagadas o confirmadas.";
+        public const string BatchNotEditable = "Solo se pueden editar lotes activos cuya fecha límite aún no haya vencido.";
+        public const string BatchCoreFieldsLockedWithOrders = "No se puede cambiar el producto base ni el punto de entrega porque el lote ya tiene pedidos registrados.";
+        public const string InvalidBatchPackageId = "Uno o más identificadores de paquete no son válidos, están duplicados o no pertenecen al lote.";
+        public const string BatchPackageLockedWithOrders = "No se pueden eliminar ni reducir el stock o precio de paquetes que ya tienen pedidos asociados.";
+        public const string BatchUpdateInventoryInsufficientForGoal = "El inventario disponible más las unidades vendidas debe ser al menos 1 y cubrir la meta mínima del lote.";
         public const string AdminNotFound = "No se encontró la cuenta de administrador especificada.";
 
         public const string InvalidOrderData = "Verifica el comprador, el lote y las cantidades de los paquetes.";

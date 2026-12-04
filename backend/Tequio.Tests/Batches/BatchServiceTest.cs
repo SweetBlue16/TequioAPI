@@ -229,6 +229,258 @@ namespace Tequio.Tests.Batches
             await Assert.ThrowsAsync<KeyNotFoundException>(
                 () => _batchService.GetBatchByIdAsync(999));
         }
+        
+        #region UpdateBatchAsync
+
+        [Fact]
+        public async Task TestUpdateBatchWithValidDataShouldReturnUpdatedDetail()
+        {
+            var request = BuildValidSaveRequest();
+            var expected = new BatchDetailResponseDto
+            {
+                BatchId = 15,
+                BatchName = request.BatchName,
+                MinimumGoal = request.MinimumGoal
+            };
+
+            _batchRepositoryMock
+                .Setup(repo => repo.UpdateBatchAsync(15, 7, request, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expected);
+
+            BatchDetailResponseDto result = await _batchService.UpdateBatchAsync(15, 7, request);
+
+            Assert.Equal(expected, result);
+            _batchRepositoryMock.Verify(
+                repo => repo.UpdateBatchAsync(15, 7, request, It.IsAny<CancellationToken>()),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWithNullRequestShouldThrowArgumentNullException()
+        {
+            await Assert.ThrowsAsync<ArgumentNullException>(
+                () => _batchService.UpdateBatchAsync(15, 7, null!));
+
+            _batchRepositoryMock.Verify(
+                repo => repo.UpdateBatchAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<SaveBatchRequestDto>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public async Task TestUpdateBatchWithInvalidProducerIdShouldThrowUnauthorizedAccessException(int invalidProducerId)
+        {
+            var request = BuildValidSaveRequest();
+
+            UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+                () => _batchService.UpdateBatchAsync(15, invalidProducerId, request));
+
+            Assert.Equal(ErrorMessages.BatchProducerUnauthorized, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.UpdateBatchAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<SaveBatchRequestDto>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-5)]
+        public async Task TestUpdateBatchWithInvalidBatchIdShouldThrowArgumentException(int invalidBatchId)
+        {
+            var request = BuildValidSaveRequest();
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(invalidBatchId, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidBatchId, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.UpdateBatchAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<SaveBatchRequestDto>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-2)]
+        public async Task TestUpdateBatchWithInvalidBaseProductIdShouldThrowArgumentException(int invalidBaseProductId)
+        {
+            var request = BuildValidSaveRequest();
+            request.BaseProductId = invalidBaseProductId;
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.MustSelectValidBaseProduct, exception.Message);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-3)]
+        public async Task TestUpdateBatchWithInvalidDeliveryPointIdShouldThrowArgumentException(int invalidDeliveryPointId)
+        {
+            var request = BuildValidSaveRequest();
+            request.DeliveryPointId = invalidDeliveryPointId;
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.DeliveryPointInactiveOrNotFound, exception.Message);
+        }
+
+        [Theory]
+        [InlineData("   ", "Descripción válida")]
+        [InlineData("Lote válido", "   ")]
+        public async Task TestUpdateBatchWithMissingRequiredTextShouldThrowArgumentException(
+            string batchName,
+            string description)
+        {
+            var request = BuildValidSaveRequest();
+            request.BatchName = batchName;
+            request.Description = description;
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.RequiredFieldMissing, exception.Message);
+        }
+
+        [Theory]
+        [InlineData("AB")]
+        [InlineData("A")]
+        public async Task TestUpdateBatchWithBatchNameOutOfLengthRangeShouldThrowArgumentException(string shortName)
+        {
+            var request = BuildValidSaveRequest();
+            request.BatchName = shortName;
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidBatchData, exception.Message);
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWithBatchNameExceedingMaxLengthShouldThrowArgumentException()
+        {
+            var request = BuildValidSaveRequest();
+            request.BatchName = new string('X', 151);
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidBatchData, exception.Message);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public async Task TestUpdateBatchWithInvalidMinimumGoalShouldThrowArgumentException(int invalidGoal)
+        {
+            var request = BuildValidSaveRequest();
+            request.MinimumGoal = invalidGoal;
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidMinimumGoal, exception.Message);
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWithPastDeadlineShouldThrowArgumentException()
+        {
+            var request = BuildValidSaveRequest();
+            request.Deadline = DateTime.UtcNow.AddMinutes(-5);
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidBatchDeadline, exception.Message);
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWithEmptyPackagesShouldThrowArgumentException()
+        {
+            var request = BuildValidSaveRequest();
+            request.Packages = [];
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.AtLeastOneClosedPackage, exception.Message);
+            _batchRepositoryMock.Verify(
+                repo => repo.UpdateBatchAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<SaveBatchRequestDto>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-4)]
+        public async Task TestUpdateBatchWithInvalidPackageIdShouldThrowArgumentException(int invalidPackageId)
+        {
+            var request = BuildValidSaveRequest();
+            request.Packages[0].PackageId = invalidPackageId;
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidBatchPackageId, exception.Message);
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWithDuplicatePackageIdsShouldThrowArgumentException()
+        {
+            var request = BuildValidSaveRequest();
+            request.Packages[0].PackageId = 10;
+            request.Packages[1].PackageId = 10;
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidBatchPackageId, exception.Message);
+        }
+
+        [Theory]
+        [InlineData("   ", "Contenido", 100, 5)]
+        [InlineData("Bolsa 500g", "   ", 100, 5)]
+        [InlineData("Bolsa 500g", "Contenido", 0, 5)]
+        [InlineData("Bolsa 500g", "Contenido", 100, -1)]
+        public async Task TestUpdateBatchWithInvalidPackageFieldsShouldThrowArgumentException(
+            string packageName,
+            string content,
+            decimal price,
+            int availableQuantity)
+        {
+            var request = BuildValidSaveRequest();
+            request.Packages =
+            [
+                new SaveBatchPackageDto
+                {
+                    PackageId = 1,
+                    PackageName = packageName,
+                    Content = content,
+                    Price = price,
+                    AvailableQuantity = availableQuantity
+                }
+            ];
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.InvalidBatchData, exception.Message);
+        }
+
+        [Fact]
+        public async Task TestUpdateBatchWithDuplicatePackageNamesShouldThrowArgumentException()
+        {
+            var request = BuildValidSaveRequest();
+            request.Packages[0].PackageName = "Bolsa 500g";
+            request.Packages[1].PackageName = "  bolsa 500g  ";
+
+            ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.UpdateBatchAsync(15, 7, request));
+
+            Assert.Equal(ErrorMessages.DuplicatePackageNames, exception.Message);
+        }
+
+        #endregion
 
         [Fact]
         public async Task TestEvaluateBatchClosingWithExpiredGoalMetShouldReturnConfirmedResult()
@@ -319,6 +571,38 @@ namespace Tequio.Tests.Batches
                     },
                     new CreateBatchPackageDto
                     {
+                        PackageName = "Bolsa 1kg",
+                        Content = "1kg cafe en grano",
+                        Price = 340.00m,
+                        AvailableQuantity = 5
+                    }
+                ]
+            };
+        }
+        
+        private static SaveBatchRequestDto BuildValidSaveRequest()
+        {
+            return new SaveBatchRequestDto
+            {
+                BaseProductId = 5,
+                DeliveryPointId = 2,
+                BatchName = "Lote Cafe Editado",
+                Description = "Cosecha organica actualizada",
+                MinimumGoal = 8,
+                Deadline = DateTime.UtcNow.AddDays(5),
+                Packages =
+                [
+                    new SaveBatchPackageDto
+                    {
+                        PackageId = 1,
+                        PackageName = "Bolsa 500g",
+                        Content = "500g cafe molido",
+                        Price = 180.00m,
+                        AvailableQuantity = 0
+                    },
+                    new SaveBatchPackageDto
+                    {
+                        PackageId = null,
                         PackageName = "Bolsa 1kg",
                         Content = "1kg cafe en grano",
                         Price = 340.00m,
