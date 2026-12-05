@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 using Tequio.Domain.Repositories;
 using Tequio.Domain.Services;
@@ -9,7 +10,9 @@ using Tequio.Infrastructure.Models;
 
 namespace Tequio.Infrastructure.Repositories;
 
-/// <summary>Uses only stored procedures for delivery point persistence.</summary>
+/// <summary>
+/// Uses only stored procedures for delivery point persistence.
+/// </summary>
 public sealed class DeliveryPointRepository(TequioDbContext context) : IDeliveryPointRepository
 {
     /// <inheritdoc />
@@ -19,7 +22,10 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
         {
             command.Parameters.Add(new SqlParameter("@pageIndex", pageIndex));
             command.Parameters.Add(new SqlParameter("@pageSize", pageSize));
-            var count = new SqlParameter("@totalCount", SqlDbType.Int) { Direction = ParameterDirection.Output };
+            var count = new SqlParameter("@totalCount", SqlDbType.Int)
+            {
+                Direction = ParameterDirection.Output
+            };
             command.Parameters.Add(count);
             var points = new List<DeliveryPointDto>();
             await using (var reader = await command.ExecuteReaderAsync())
@@ -29,6 +35,7 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
                     points.Add(Read(reader));
                 }
             }
+
             return new DeliveryPointPageDto(points, (int)count.Value, pageIndex, pageSize);
         });
     }
@@ -42,8 +49,9 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
             await using var reader = await command.ExecuteReaderAsync();
             if (!await reader.ReadAsync())
             {
-                throw new KeyNotFoundException("No se encontró el punto de entrega.");
+                throw new KeyNotFoundException(ErrorMessages.DeliveryPointNotFound);
             }
+
             return Read(reader);
         });
     }
@@ -57,6 +65,7 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
             {
                 command.Parameters.Add(new SqlParameter("@id", id.Value));
             }
+
             foreach (var property in typeof(SaveDeliveryPointDto).GetProperties())
             {
                 string name = "@" + char.ToLowerInvariant(property.Name[0]) + property.Name[1..];
@@ -68,8 +77,10 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
                     parameter.Precision = 18;
                     parameter.Scale = 8;
                 }
+
                 command.Parameters.Add(parameter);
             }
+
             return Convert.ToInt32(await command.ExecuteScalarAsync());
         });
     }
@@ -95,6 +106,7 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
             {
                 await connection.OpenAsync();
             }
+
             await using var command = connection.CreateCommand();
             command.CommandType = CommandType.StoredProcedure;
             command.CommandText = procedure;
@@ -102,19 +114,19 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
         }
         catch (SqlException exception) when (exception.Number is 2601 or 2627 or 50102)
         {
-            throw new DeliveryPointConflictException("Ya existe un punto con ese nombre en el municipio.");
+            throw new DeliveryPointConflictException(ErrorMessages.DeliveryPointDuplicateName);
         }
         catch (SqlException exception) when (exception.Number == 50103)
         {
-            throw new DeliveryPointConflictException("El punto tiene lotes asociados y no se puede desactivar.");
+            throw new DeliveryPointConflictException(ErrorMessages.DeliveryPointHasAssociatedBatches);
         }
         catch (SqlException exception) when (exception.Number == 50104)
         {
-            throw new KeyNotFoundException("No se encontró el punto de entrega.");
+            throw new KeyNotFoundException(ErrorMessages.DeliveryPointNotFound);
         }
         catch (SqlException exception) when (exception.Number is 50101 or 50105)
         {
-            throw new ArgumentException("Verifica los campos, las coordenadas y el municipio seleccionado.");
+            throw new ArgumentException(ErrorMessages.InvalidDeliveryPointFields);
         }
         finally
         {
@@ -138,7 +150,8 @@ public sealed class DeliveryPointRepository(TequioDbContext context) : IDelivery
             City = reader.GetString(reader.GetOrdinal("City")),
             BusinessHours = reader.GetString(reader.GetOrdinal("BusinessHours")),
             References = reader.IsDBNull(reader.GetOrdinal("References"))
-                ? null : reader.GetString(reader.GetOrdinal("References")),
+                ? null
+                : reader.GetString(reader.GetOrdinal("References")),
             Latitude = reader.GetDecimal(reader.GetOrdinal("Latitude")),
             Longitude = reader.GetDecimal(reader.GetOrdinal("Longitude")),
             MunicipalityId = reader.GetInt32(reader.GetOrdinal("MunicipalityId")),

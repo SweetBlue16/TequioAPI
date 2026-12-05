@@ -1,33 +1,54 @@
+using System.Globalization;
+using Tequio.Domain.Constants;
+
 namespace Tequio.Api.Validators
 {
+    /// <summary>
+    /// Validates pagination index and page size arguments.
+    /// </summary>
     public static class PageValidator
     {
-        private static int _minPageSize = 10;
-        private static int _maxPageSize = 100;
-        private static int _maxIndex = ((int.MaxValue / _maxPageSize) - _maxPageSize);
+        private const int MinPageSize = 10;
+        private const int MaxPageSize = 100;
+        private const int MaxIndex = (int.MaxValue / MaxPageSize) - MaxPageSize;
 
+        /// <summary>
+        /// Validates that page index and page size fall within allowed bounds.
+        /// </summary>
         public static void ValidatePageArguments(int pageIndex, int pageSize)
         {
             var errors = new List<string>();
 
             if ((pageIndex - 1) < 0)
             {
-                errors.Add("Page index starts at 1, therefore it must be greater than zero.");
+                errors.Add(ErrorMessages.NegativePageNumber);
             }
 
-            if (pageIndex > _maxIndex)
+            if (pageIndex > MaxIndex)
             {
-                errors.Add($"Page index cannot be greater than {_maxIndex}");
+                errors.Add(
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        ErrorMessages.PageIndexExceededFormat,
+                        MaxIndex));
             }
 
-            if (pageSize < _minPageSize)
+            if (pageSize < MinPageSize)
             {
-                errors.Add($"Page size cannot be less than {_minPageSize}");
+                errors.Add(
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        ErrorMessages.PageSizeBelowMinimumFormat,
+                        MinPageSize));
             }
 
-            if (pageSize > _maxPageSize)
+            if (pageSize > MaxPageSize)
             {
-                errors.Add($"Page size cannot be greater than {_maxPageSize}");
+                errors.Add(
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        ErrorMessages.PageSizeAboveMaximumFormat,
+                        MaxPageSize));
             }
 
             if (errors.Count > 0)

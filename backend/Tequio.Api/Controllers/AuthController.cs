@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tequio.Api.Extensions;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 using Tequio.Domain.Services;
 
@@ -42,6 +43,7 @@ public class AuthController : ControllerBase
         {
             _logger.LogInformation("Intento de registro en proceso para el correo: {Email}", request.Email);
         }
+
         await _authService.RegisterUserAsync(request, cancellationToken);
 
         return StatusCode(
@@ -67,6 +69,7 @@ public class AuthController : ControllerBase
         {
             _logger.LogInformation("Intento de inicio de sesión recibido para el correo: {Email}", request.Email);
         }
+
         string token = await _authService.AuthenticateUserAsync(request, cancellationToken);
 
         return Ok(new
@@ -89,8 +92,11 @@ public class AuthController : ControllerBase
     {
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("Intento de verificación de cuenta recibido para el correo: {Email}", request.Email);
+            _logger.LogInformation(
+                "Intento de verificación de cuenta recibido para el correo: {Email}",
+                request.Email);
         }
+
         await _authService.VerifyAccountAsync(request, cancellationToken);
         return Ok(new { mensaje = "Tu cuenta fue verificada exitosamente." });
     }
@@ -108,8 +114,11 @@ public class AuthController : ControllerBase
     {
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("Solicitud de reenvío de código de verificación recibida para el correo: {Email}", request.Email);
+            _logger.LogInformation(
+                "Solicitud de reenvío de código de verificación recibida para el correo: {Email}",
+                request.Email);
         }
+
         await _authService.ResendVerificationCodeAsync(request.Email, cancellationToken);
 
         return Ok(new
@@ -131,8 +140,11 @@ public class AuthController : ControllerBase
     {
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("Solicitud de recuperación de contraseña recibida para el correo: {Email}", request.Email);
+            _logger.LogInformation(
+                "Solicitud de recuperación de contraseña recibida para el correo: {Email}",
+                request.Email);
         }
+
         await _authService.SendPasswordRecoveryCodeAsync(request.Email, cancellationToken);
 
         return Ok(new
@@ -154,8 +166,11 @@ public class AuthController : ControllerBase
     {
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("Intento de restablecimiento de contraseña para el correo: {Email}", request.Email);
+            _logger.LogInformation(
+                "Intento de restablecimiento de contraseña para el correo: {Email}",
+                request.Email);
         }
+
         await _authService.ResetPasswordAsync(request, cancellationToken);
 
         return Ok(new
@@ -176,7 +191,9 @@ public class AuthController : ControllerBase
         int masterAdminId = User.GetUserId();
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("El Administrador Maestro {MasterAdminId} consultó la lista de administradores.", masterAdminId);
+            _logger.LogInformation(
+                "El Administrador Maestro {MasterAdminId} consultó la lista de administradores.",
+                masterAdminId);
         }
 
         var admins = await _authService.GetAdminsAsync(cancellationToken);
@@ -196,7 +213,10 @@ public class AuthController : ControllerBase
         int masterAdminId = User.GetUserId();
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("El Administrador Maestro {MasterAdminId} solicitó eliminar al administrador {AdminId}.", masterAdminId, adminId);
+            _logger.LogInformation(
+                "El Administrador Maestro {MasterAdminId} solicitó eliminar al administrador {AdminId}.",
+                masterAdminId,
+                adminId);
         }
 
         await _authService.DeleteAdminAsync(adminId, cancellationToken);
@@ -206,6 +226,9 @@ public class AuthController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Initiates registration of a new administrator account and sends an authorization code to the master admin.
+    /// </summary>
     [HttpPost("register-admin")]
     [Authorize(Roles = "MasterAdmin")]
     public async Task<IActionResult> RegisterAdmin(
@@ -218,23 +241,29 @@ public class AuthController : ControllerBase
         string masterAdminEmail = masterAdminProfile.Email;
         if (string.IsNullOrWhiteSpace(masterAdminEmail))
         {
-            throw new UnauthorizedAccessException("No se pudo obtener el correo del administrador maestro.");
+            throw new UnauthorizedAccessException(ErrorMessages.MasterAdminEmailUnavailable);
         }
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("El Administrador Maestro {MasterId} inició el registro del administrador {NewAdminEmail}.", masterAdminId, request.Email);
+            _logger.LogInformation(
+                "El Administrador Maestro {MasterId} inició el registro del administrador {NewAdminEmail}.",
+                masterAdminId,
+                request.Email);
         }
 
         await _authService.RegisterAdminAsync(request, masterAdminEmail, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new
         {
-            mensaje = "Hemos enviado un código de autorización a tu correo electrónico. Por favor revisa tu bandeja de entrada, es posible que tengas que revisar tu bandeja de spam."
+            mensaje = "Hemos enviado un código de autorización a tu correo electrónico. " +
+                      "Por favor revisa tu bandeja de entrada, es posible que tengas que revisar tu bandeja de spam."
         });
     }
 
-    /// <summary>Continues an existing Admin request without creating another account.</summary>
+    /// <summary>
+    /// Continues an existing Admin request without creating another account.
+    /// </summary>
     [HttpPost("resend-admin-authorization")]
     [Authorize(Roles = "MasterAdmin")]
     public async Task<IActionResult> ResendAdminAuthorization(
@@ -247,15 +276,23 @@ public class AuthController : ControllerBase
         return Ok(new { mensaje = "Se envió un nuevo código al correo del administrador maestro." });
     }
 
+    /// <summary>
+    /// Authorizes a pending administrator account using the security code sent to the master admin.
+    /// </summary>
     [HttpPost("authorize-admin")]
     [Authorize(Roles = "MasterAdmin")]
-    public async Task<IActionResult> AuthorizeAdmin([FromBody] AuthorizeAdminRequestDto request, CancellationToken cancellationToken)
+    public async Task<IActionResult> AuthorizeAdmin(
+        [FromBody] AuthorizeAdminRequestDto request,
+        CancellationToken cancellationToken)
     {
         int masterAdminId = User.GetUserId();
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("El Administrador Maestro con ID {UserId} está ingresando el código para autorizar a {NewAdminEmail}.", masterAdminId, request.NewAdminEmail);
+            _logger.LogInformation(
+                "El Administrador Maestro con ID {UserId} está ingresando el código para autorizar a {NewAdminEmail}.",
+                masterAdminId,
+                request.NewAdminEmail);
         }
 
         await _authService.AuthorizeAdminAsync(request, cancellationToken);

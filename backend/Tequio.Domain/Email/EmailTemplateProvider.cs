@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 
 namespace Tequio.Domain.Email;
@@ -19,7 +20,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
     private const string FontFamilyStack =
         "'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
     private const string GoogleFontsUrl =
-            "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap";
+        "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap";
 
     private static readonly CultureInfo MexicanCulture = CultureInfo.GetCultureInfo("es-MX");
 
@@ -99,7 +100,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                 ("Tu código de autorización de Tequio", "Autorización administrativa", "código de autorización"),
             SecurityCodeEmailType.TwoFactorAuthentication =>
                 ("Tu código de seguridad de Tequio", "Código de seguridad", "código de seguridad"),
-            _ => throw new ArgumentOutOfRangeException(nameof(request), "El tipo de correo no es válido.")
+            _ => throw new ArgumentOutOfRangeException(nameof(request), ErrorMessages.InvalidEmailType)
         };
 
         string greeting = string.IsNullOrWhiteSpace(request.RecipientName)
@@ -148,7 +149,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                 ("Your Tequio authorization code", "Admin authorization", "authorization code"),
             SecurityCodeEmailType.TwoFactorAuthentication =>
                 ("Your Tequio security code", "Security code", "security code"),
-            _ => throw new ArgumentOutOfRangeException(nameof(request), "The email type is not valid.")
+            _ => throw new ArgumentOutOfRangeException(nameof(request), ErrorMessages.InvalidEmailType)
         };
 
         string greeting = string.IsNullOrWhiteSpace(request.RecipientName)
@@ -186,16 +187,16 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
     }
 
     private static string CreateSecurityCodeHtmlBody(
-            string languageCode,
-            string title,
-            string badgeText,
-            string greeting,
-            string introduction,
-            string codeLabel,
-            string verificationCode,
-            string expirationMessage,
-            string ignoredRequestMessage,
-            string footerText)
+        string languageCode,
+        string title,
+        string badgeText,
+        string greeting,
+        string introduction,
+        string codeLabel,
+        string verificationCode,
+        string expirationMessage,
+        string ignoredRequestMessage,
+        string footerText)
     {
         string encodedTitle = WebUtility.HtmlEncode(title);
         string encodedBadge = WebUtility.HtmlEncode(badgeText);
@@ -258,13 +259,13 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
     }
 
     private static string CreateOrderReceiptPlainTextBody(
-            string greeting,
-            OrderReceiptEmailDto receiptData,
-            string producerName,
-            string formattedDate,
-            string deliveryLocation,
-            string businessHours,
-            string formattedTotal)
+        string greeting,
+        OrderReceiptEmailDto receiptData,
+        string producerName,
+        string formattedDate,
+        string deliveryLocation,
+        string businessHours,
+        string formattedTotal)
     {
         var builder = new StringBuilder();
         builder.AppendLine(greeting);
@@ -297,13 +298,13 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
     }
 
     private static string CreateOrderReceiptHtmlBody(
-            string greeting,
-            OrderReceiptEmailDto receiptData,
-            string producerName,
-            string formattedDate,
-            string deliveryLocation,
-            string businessHours,
-            string formattedTotal)
+        string greeting,
+        OrderReceiptEmailDto receiptData,
+        string producerName,
+        string formattedDate,
+        string deliveryLocation,
+        string businessHours,
+        string formattedTotal)
     {
         var packageRows = new StringBuilder();
 
@@ -485,10 +486,10 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
     }
 
     private static string BuildBrandedEmailShell(
-            string languageCode,
-            string encodedTitle,
-            string bodyContent,
-            string encodedFooter)
+        string languageCode,
+        string encodedTitle,
+        string bodyContent,
+        string encodedFooter)
     {
         return $$"""
                 <!doctype html>

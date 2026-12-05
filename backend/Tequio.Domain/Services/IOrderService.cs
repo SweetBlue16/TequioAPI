@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 using Tequio.Domain.Email;
 using Tequio.Domain.Repositories;
@@ -96,12 +97,12 @@ namespace Tequio.Domain.Services
         {
             if (buyerId <= 0)
             {
-                throw new ArgumentException("No se pudo identificar al comprador para registrar la orden.");
+                throw new ArgumentException(ErrorMessages.OrderBuyerIdRequired);
             }
 
             if (request is null || request.BatchId <= 0 || request.Packages is null || request.Packages.Count == 0)
             {
-                throw new ArgumentException("Debes seleccionar un lote válido y al menos un paquete.");
+                throw new ArgumentException(ErrorMessages.OrderBatchAndPackagesRequired);
             }
 
             AtomicOrderResultDto atomicOrder = await _orderRepository.CreateOrderAtomicAsync(
@@ -138,16 +139,14 @@ namespace Tequio.Domain.Services
                     exception.Message,
                     cancellationToken);
 
-                throw new OrderPaymentFailedException(
-                    "No se pudo procesar tu pago en este momento. El inventario reservado fue liberado.",
-                    exception);
+                throw new OrderPaymentFailedException(ErrorMessages.OrderPaymentFailed, exception);
             }
 
             if (paymentIntent is null
                 || string.IsNullOrWhiteSpace(paymentIntent.ClientSecret)
                 || IsFailedPaymentStatus(paymentIntent.Status))
             {
-                string reason = "El pago fue rechazado o cancelado por la pasarela de pagos.";
+                string reason = ErrorMessages.OrderPaymentRejectedByGateway;
 
                 _logger.LogWarning(
                     "Stripe rechazó o canceló el intento de pago para la orden {OrderId} (estado: {Status}).",
@@ -159,8 +158,7 @@ namespace Tequio.Domain.Services
                     reason,
                     cancellationToken);
 
-                throw new OrderPaymentFailedException(
-                    "Tu pago fue rechazado. El inventario reservado se devolvió correctamente.");
+                throw new OrderPaymentFailedException(ErrorMessages.OrderPaymentRejected);
             }
 
             await TrySendOrderReceiptEmailAsync(buyerId, request, atomicOrder, cancellationToken);
@@ -184,7 +182,7 @@ namespace Tequio.Domain.Services
         {
             if (buyerId <= 0)
             {
-                throw new ArgumentException("No se pudo identificar al comprador para consultar sus órdenes.");
+                throw new ArgumentException(ErrorMessages.OrderHistoryBuyerIdRequired);
             }
 
             return await _orderRepository.GetOrdersByBuyerAsync(buyerId, cancellationToken);
@@ -198,12 +196,12 @@ namespace Tequio.Domain.Services
         {
             if (producerId <= 0)
             {
-                throw new ArgumentException("No se pudo identificar al productor autenticado.");
+                throw new ArgumentException(ErrorMessages.DeliveryProducerIdRequired);
             }
 
             if (request is null || string.IsNullOrWhiteSpace(request.DeliveryCode))
             {
-                throw new ArgumentException("Ingresa un código de entrega válido.");
+                throw new ArgumentException(ErrorMessages.InvalidDeliveryCode);
             }
 
             return await _orderRepository.ValidatePhysicalDeliveryAsync(

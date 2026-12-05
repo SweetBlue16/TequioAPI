@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Services;
 
 namespace Tequio.Api.Controllers
@@ -15,6 +16,11 @@ namespace Tequio.Api.Controllers
         private readonly IFileService _fileService;
         private readonly ILogger<FilesController> _logger;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="FilesController"/> class.
+        /// </summary>
+        /// <param name="fileService">File upload business service.</param>
+        /// <param name="logger">Controller logger.</param>
         public FilesController(IFileService fileService, ILogger<FilesController> logger)
         {
             _fileService = fileService;
@@ -29,12 +35,15 @@ namespace Tequio.Api.Controllers
         {
             if (_logger.IsEnabled(LogLevel.Information))
             {
-                _logger.LogInformation("Petición de subida de archivo recibida: {FileName}, Tamaño: {Size} bytes.", file?.FileName, file?.Length);
+                _logger.LogInformation(
+                    "Petición de subida de archivo recibida: {FileName}, Tamaño: {Size} bytes.",
+                    file?.FileName,
+                    file?.Length);
             }
 
             if (file == null || file.Length == 0)
             {
-                return BadRequest(new { error = "No se proporcionó ninguna imagen válida." });
+                return BadRequest(new { error = ErrorMessages.InvalidImageFile });
             }
 
             using var stream = file.OpenReadStream();

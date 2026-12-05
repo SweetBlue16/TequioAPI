@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Stripe;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 using Tequio.Domain.Services;
 using Tequio.Infrastructure.Configuration;
@@ -44,14 +45,14 @@ namespace Tequio.Infrastructure.Services
         {
             if (amount <= 0m)
             {
-                throw new ArgumentException("El monto del pago debe ser mayor a cero.", nameof(amount));
+                throw new ArgumentException(ErrorMessages.PaymentAmountMustBePositive, nameof(amount));
             }
 
             long amountInCents = ConvertToMinorUnits(amount);
 
             if (amountInCents <= 0)
             {
-                throw new ArgumentException("El monto del pago es demasiado pequeño para procesarse.", nameof(amount));
+                throw new ArgumentException(ErrorMessages.PaymentAmountTooSmall, nameof(amount));
             }
 
             string normalizedCurrency = ResolveCurrency(currency);
@@ -120,9 +121,7 @@ namespace Tequio.Infrastructure.Services
         {
             if (string.IsNullOrWhiteSpace(paymentIntentId))
             {
-                throw new ArgumentException(
-                    "El identificador del intento de pago es obligatorio.",
-                    nameof(paymentIntentId));
+                throw new ArgumentException(ErrorMessages.PaymentIntentIdRequired, nameof(paymentIntentId));
             }
 
             string normalizedId = paymentIntentId.Trim();
@@ -203,11 +202,11 @@ namespace Tequio.Infrastructure.Services
 
             return paymentIntent.Status switch
             {
-                "requires_payment_method" => "El pago no pudo completarse. Intenta nuevamente con otro método de pago.",
-                "requires_action" => "El pago requiere una verificación adicional de tu banco para completarse.",
-                "processing" => "El pago sigue en proceso. Espera unos momentos y verifica nuevamente.",
-                "canceled" => "El intento de pago fue cancelado antes de completarse.",
-                _ => "El pago aún no ha sido confirmado. Intenta nuevamente."
+                "requires_payment_method" => ErrorMessages.PaymentRequiresMethod,
+                "requires_action" => ErrorMessages.PaymentRequiresAction,
+                "processing" => ErrorMessages.PaymentStillProcessing,
+                "canceled" => ErrorMessages.PaymentIntentCanceled,
+                _ => ErrorMessages.PaymentNotConfirmed
             };
         }
 
@@ -220,19 +219,19 @@ namespace Tequio.Infrastructure.Services
                 return MapStripeCodeToUserMessage(errorCode);
             }
 
-            return "No fue posible procesar el pago en este momento. Intenta nuevamente más tarde.";
+            return ErrorMessages.PaymentProcessingUnavailable;
         }
 
         private static string MapStripeCodeToUserMessage(string errorCode)
         {
             return errorCode switch
             {
-                "card_declined" => "Tu tarjeta fue rechazada. Verifica los datos o intenta con otro método de pago.",
-                "insufficient_funds" => "La tarjeta no cuenta con fondos suficientes para completar el pago.",
-                "expired_card" => "La tarjeta ingresada está vencida. Intenta con otra tarjeta.",
-                "incorrect_cvc" => "El código de seguridad de la tarjeta es incorrecto.",
-                "resource_missing" => "No se encontró el registro de pago solicitado.",
-                _ => "No fue posible procesar el pago en este momento. Intenta nuevamente más tarde."
+                "card_declined" => ErrorMessages.PaymentCardDeclined,
+                "insufficient_funds" => ErrorMessages.PaymentInsufficientFunds,
+                "expired_card" => ErrorMessages.PaymentExpiredCard,
+                "incorrect_cvc" => ErrorMessages.PaymentIncorrectCvc,
+                "resource_missing" => ErrorMessages.PaymentRecordNotFound,
+                _ => ErrorMessages.PaymentProcessingUnavailable
             };
         }
     }

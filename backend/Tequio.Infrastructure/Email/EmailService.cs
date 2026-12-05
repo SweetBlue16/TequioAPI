@@ -4,6 +4,7 @@ using MailKit.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 using Tequio.Domain.Email;
 
@@ -14,7 +15,6 @@ namespace Tequio.Infrastructure.Email;
 /// </summary>
 public sealed class EmailService : IEmailService
 {
-    private const string DeliveryErrorMessage = "No fue posible enviar el correo en este momento.";
     private const string BrandLogoResourceName = "Tequio.Infrastructure.Email.Assets.tequioLogoTexto.png";
 
     private readonly EmailOptions _options;
@@ -96,8 +96,8 @@ public sealed class EmailService : IEmailService
     }
 
     private async Task SendMimeMessageAsync(
-            MimeMessage message,
-            CancellationToken cancellationToken)
+        MimeMessage message,
+        CancellationToken cancellationToken)
     {
         SecureSocketOptions securityOption = _options.UseStartTls
             ? SecureSocketOptions.StartTls
@@ -155,17 +155,17 @@ public sealed class EmailService : IEmailService
             request.VerificationCode.Length != 6 ||
             request.VerificationCode.Any(character => !char.IsAsciiDigit(character)))
         {
-            throw new ArgumentException("El código de seguridad debe tener 6 dígitos.", nameof(request));
+            throw new ArgumentException(ErrorMessages.InvalidSecurityCodeFormat, nameof(request));
         }
 
         if (!Enum.IsDefined(request.Type))
         {
-            throw new ArgumentException("El tipo de correo no es válido.", nameof(request));
+            throw new ArgumentException(ErrorMessages.InvalidEmailType, nameof(request));
         }
 
         if (request.ExpirationMinutes <= 0)
         {
-            throw new ArgumentException("La vigencia del código debe ser mayor que cero.", nameof(request));
+            throw new ArgumentException(ErrorMessages.InvalidSecurityCodeExpiration, nameof(request));
         }
     }
 
@@ -177,24 +177,24 @@ public sealed class EmailService : IEmailService
 
         if (string.IsNullOrWhiteSpace(receiptData.OrderFolio))
         {
-            throw new ArgumentException("El folio de la orden es obligatorio.", nameof(receiptData));
+            throw new ArgumentException(ErrorMessages.OrderFolioRequired, nameof(receiptData));
         }
 
         if (string.IsNullOrWhiteSpace(receiptData.DeliveryCode))
         {
-            throw new ArgumentException("El código de entrega es obligatorio.", nameof(receiptData));
+            throw new ArgumentException(ErrorMessages.DeliveryCodeRequired, nameof(receiptData));
         }
 
         if (receiptData.Packages is null || receiptData.Packages.Count == 0)
         {
             throw new ArgumentException(
-                "El comprobante debe incluir al menos un paquete comprado.",
+                ErrorMessages.OrderReceiptPackagesRequired,
                 nameof(receiptData));
         }
 
         if (receiptData.TotalAmount <= 0)
         {
-            throw new ArgumentException("El monto total de la orden debe ser mayor que cero.", nameof(receiptData));
+            throw new ArgumentException(ErrorMessages.OrderTotalAmountMustBePositive, nameof(receiptData));
         }
     }
 
@@ -204,7 +204,7 @@ public sealed class EmailService : IEmailService
             !recipientEmail.Contains('@', StringComparison.Ordinal) ||
             !MailboxAddress.TryParse(recipientEmail, out _))
         {
-            throw new ArgumentException("El correo electrónico del destinatario no es válido.", paramName);
+            throw new ArgumentException(ErrorMessages.InvalidRecipientEmail, paramName);
         }
     }
 
@@ -255,6 +255,6 @@ public sealed class EmailService : IEmailService
     private EmailDeliveryException CreateDeliveryException(string technicalMessage, Exception exception)
     {
         _logger.LogError(exception, "{TechnicalMessage}", technicalMessage);
-        return new EmailDeliveryException(DeliveryErrorMessage, exception);
+        return new EmailDeliveryException(ErrorMessages.EmailDeliveryFailed, exception);
     }
 }

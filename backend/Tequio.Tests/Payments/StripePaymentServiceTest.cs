@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Stripe;
 using System.Net;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
 using Tequio.Domain.Services;
 using Tequio.Infrastructure.Configuration;
@@ -133,7 +134,7 @@ namespace Tequio.Tests.Payments
             PaymentProcessingException exception = await Assert.ThrowsAsync<PaymentProcessingException>(
                 () => _service.CreatePaymentIntentAsync(100.00m));
 
-            Assert.Contains("rechazada", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ErrorMessages.PaymentCardDeclined, exception.Message);
             Assert.Same(stripeException, exception.InnerException);
         }
 
@@ -191,7 +192,7 @@ namespace Tequio.Tests.Payments
             Assert.Equal("requires_payment_method", result.Status);
             Assert.False(result.IsSucceeded);
             Assert.False(string.IsNullOrWhiteSpace(result.FailureMessage));
-            Assert.Contains("fondos suficientes", result.FailureMessage, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ErrorMessages.PaymentInsufficientFunds, result.FailureMessage);
         }
 
         /// <summary>
@@ -241,7 +242,7 @@ namespace Tequio.Tests.Payments
             PaymentProcessingException exception = await Assert.ThrowsAsync<PaymentProcessingException>(
                 () => _service.ConfirmPaymentStatusAsync("pi_test_missing"));
 
-            Assert.Contains("No se encontró", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ErrorMessages.PaymentRecordNotFound, exception.Message);
             Assert.Same(stripeException, exception.InnerException);
         }
     }

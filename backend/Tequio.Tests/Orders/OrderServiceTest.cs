@@ -124,7 +124,7 @@ namespace Tequio.Tests.Orders
             SetupSuccessfulOrderAndReceiptDependencies(buyerId, request, atomicResult, stripeResult);
 
             var smtpFailure = new EmailDeliveryException(
-                "No fue posible enviar el correo en este momento.",
+                ErrorMessages.EmailDeliveryFailed,
                 new SmtpProtocolException("SMTP connection closed unexpectedly."));
 
             _emailServiceMock
@@ -223,8 +223,10 @@ namespace Tequio.Tests.Orders
                     It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new PaymentProcessingException("Tarjeta declinada en Stripe Sandbox."));
 
-            await Assert.ThrowsAsync<OrderPaymentFailedException>(
+            OrderPaymentFailedException exception = await Assert.ThrowsAsync<OrderPaymentFailedException>(
                 () => _service.CreateOrderAsync(buyerId, request));
+
+            Assert.Equal(ErrorMessages.OrderPaymentFailed, exception.Message);
 
             _orderRepositoryMock.Verify(
                 r => r.RevertOrderStockAsync(
