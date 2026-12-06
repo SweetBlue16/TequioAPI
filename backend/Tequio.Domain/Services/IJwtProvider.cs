@@ -5,15 +5,25 @@ using System.Security.Claims;
 namespace Tequio.Domain.Services
 {
     /// <summary>
-    /// Contract for JWT generation to decouple security infrastructure from business logic.
+    /// Contract for issuing signed JSON Web Tokens (JWT) to decouple token generation from authentication logic.
     /// </summary>
     public interface IJwtProvider
     {
+        /// <summary>
+        /// Generates a signed HMAC-SHA256 JWT valid for 2 hours containing identity, role, and authorization claims.
+        /// </summary>
+        /// <param name="userId">String representation of the authenticated user's numeric identifier.</param>
+        /// <param name="roleId">
+        /// Numeric role identifier mapped to role names: <c>1</c> (Buyer), <c>2</c> (Producer),
+        /// <c>3</c> (Admin), and <c>4</c> (MasterAdmin).
+        /// </param>
+        /// <returns>Serialized JWT bearer token string.</returns>
         string GenerateToken(string userId, string roleId);
     }
 
     /// <summary>
-    /// Implementation of the JWT generation logic.
+    /// Issues HMAC-SHA256 signed JWT tokens configured with application issuer, audience,
+    /// role claims, and the <c>admin_authorized</c> flag for standard administrators.
     /// </summary>
     public class JwtProvider : IJwtProvider
     {
@@ -21,15 +31,20 @@ namespace Tequio.Domain.Services
 
         private readonly JwtSigningKey _signingKey;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="JwtProvider"/> class.
+        /// </summary>
+        /// <param name="configuration">Application configuration providing <c>Jwt:Issuer</c> and <c>Jwt:Audience</c>.</param>
+        /// <param name="signingKey">Validated symmetric signing key used to sign issued tokens.</param>
         public JwtProvider(IConfiguration configuration, JwtSigningKey signingKey)
         {
             _configuration = configuration;
             _signingKey = signingKey;
         }
 
+        /// <inheritdoc />
         public string GenerateToken(string userId, string roleId)
         {
-
             string roleName = roleId switch
             {
                 "1" => "Buyer",

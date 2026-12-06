@@ -4,21 +4,27 @@ using Tequio.Domain.Constants;
 namespace Tequio.Domain.Services
 {
     /// <summary>
-    /// Contract for file management business logic.
+    /// Contract for image validation and cloud storage upload workflows.
     /// </summary>
     public interface IFileService
     {
         /// <summary>
-        /// Validates the image type and size, then delegates storage.
+        /// Validates that an uploaded image does not exceed 5 MB and matches JPG, PNG, or WebP
+        /// binary signatures before delegating storage to the cloud provider.
         /// </summary>
-        /// <param name="imageStream">A readable, seekable image stream.</param>
-        /// <param name="fileName">The uploaded file name.</param>
-        /// <returns>The provider URL of the stored image.</returns>
+        /// <param name="imageStream">Readable, seekable stream containing the raw image bytes.</param>
+        /// <param name="fileName">Original uploaded file name used to verify the extension.</param>
+        /// <returns>Public HTTPS URL of the stored image returned by the storage provider.</returns>
+        /// <exception cref="ArgumentException">
+        /// Thrown when the stream exceeds 5 MB, the file name is empty, or the extension and binary header
+        /// do not match a supported image format (JPG, PNG, or WebP).
+        /// </exception>
         Task<string> UploadImageAsync(Stream imageStream, string fileName);
     }
 
     /// <summary>
-    /// Implementation of file management logic, applying business rules.
+    /// Validates image size limits (5 MB maximum) and file header magic bytes (JPG, PNG, WebP)
+    /// before uploading images through <see cref="IStorageService"/>.
     /// </summary>
     public class FileService : IFileService
     {
@@ -33,8 +39,8 @@ namespace Tequio.Domain.Services
         /// <summary>
         /// Initializes a new instance of the <see cref="FileService"/> class.
         /// </summary>
-        /// <param name="storageService">Cloud storage service.</param>
-        /// <param name="logger">Service logger.</param>
+        /// <param name="storageService">Cloud storage provider responsible for persisting validated files.</param>
+        /// <param name="logger">Structured logger for image validation events.</param>
         public FileService(IStorageService storageService, ILogger<FileService> logger)
         {
             _storageService = storageService;
