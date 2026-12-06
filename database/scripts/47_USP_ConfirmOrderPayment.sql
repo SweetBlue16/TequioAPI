@@ -1,3 +1,36 @@
+/*
+===============================================================================
+Purpose:
+    Atomically confirms payment for an existing buyer order by updating
+    dbo.[Order] to Paid and synchronizing the associated dbo.Payment record to
+    Succeeded with the Stripe PaymentIntent identifier.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @orderId         : Unique identifier of the order to confirm.
+    @buyerId         : Unique identifier of the authenticated buyer who owns
+                       the order.
+    @paymentIntentId : Non-empty Stripe PaymentIntent reference associated with
+                       the confirmed payment.
+
+Business Rules Applied:
+    - Validates positive @orderId and @buyerId values and a non-empty trimmed
+      @paymentIntentId before opening a transaction (error 50320).
+    - Acquires pessimistic locks (UPDLOCK, HOLDLOCK) on dbo.[Order] and
+      dbo.Payment to serialize concurrent payment confirmations or stock
+      reversals.
+    - Verifies order existence (50321), buyer ownership (50322), and rejects
+      orders already in terminal failure/refund states (FAILED, CANCELLED,
+      REJECTED, REFUNDED) with error 50323.
+    - Handles duplicate confirmation callbacks idempotently: if PaymentStatus
+      is already Paid, skips redundant writes and returns OrderId with Paid.
+    - Supports nested transactions via savepoint USP_ConfirmOrderPayment_Save
+      (28 characters).
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
