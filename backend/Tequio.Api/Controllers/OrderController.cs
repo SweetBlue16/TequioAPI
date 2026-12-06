@@ -7,10 +7,12 @@ using Tequio.Domain.Services;
 namespace Tequio.Api.Controllers
 {
     /// <summary>
-    /// Controller exposing REST endpoints for checkout, buyer order history, and physical delivery validation.
+    /// Exposes REST endpoints for atomic checkout with Stripe Sandbox, payment confirmation,
+    /// buyer order history, and physical delivery code validation.
     /// </summary>
     [ApiController]
     [Route("api/v1/orders")]
+    [Produces("application/json")]
     public class OrderController : ControllerBase
     {
         private readonly IOrderService _orderService;
@@ -19,8 +21,8 @@ namespace Tequio.Api.Controllers
         /// <summary>
         /// Initializes a new instance of the <see cref="OrderController"/> class.
         /// </summary>
-        /// <param name="orderService">Order business service.</param>
-        /// <param name="logger">Controller logger.</param>
+        /// <param name="orderService">Domain service orchestrating atomic stock reservation, payments, and delivery.</param>
+        /// <param name="logger">Structured logger for order and payment events.</param>
         public OrderController(IOrderService orderService, ILogger<OrderController> logger)
         {
             _orderService = orderService;
@@ -28,11 +30,16 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
-        /// Reserves stock atomically and creates a Stripe Sandbox payment intent for the authenticated buyer.
+        /// Reserves batch stock atomically and creates a Stripe Sandbox PaymentIntent for the authenticated buyer.
         /// </summary>
-        /// <param name="request">Order creation payload containing batch and package quantities.</param>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        /// <returns>201 Created with order details and Stripe client secret.</returns>
+        /// <remarks>
+        /// Stock is deducted atomically in SQL Server before requesting the Stripe PaymentIntent.
+        /// If Stripe fails to initialize the payment (<c>402 Payment Required</c>), reserved stock is automatically reverted.
+        /// Returns <c>409 Conflict</c> when requested quantities exceed available batch stock or the batch is closed.
+        /// </remarks>
+        /// <param name="request">Target batch identifier, selected package quantities, and idempotency key.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>Created order summary, unique delivery code, and Stripe client secret for checkout completion.</returns>
         [HttpPost]
         [Authorize(Roles = "Buyer, Producer")]
         [ProducesResponseType(typeof(CreateOrderResponseDto), StatusCodes.Status201Created)]
@@ -40,6 +47,7 @@ namespace Tequio.Api.Controllers
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status402PaymentRequired)]
         [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status409Conflict)]
         public async Task<IActionResult> CreateOrderAsync(
             [FromBody] CreateOrderRequestDto request,
@@ -64,12 +72,16 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
-        /// Confirms a Stripe Sandbox payment intent and marks the authenticated buyer's order as paid.
+        /// Verifies a Stripe Sandbox PaymentIntent status and marks the authenticated buyer's order as paid.
         /// </summary>
-        /// <param name="orderId">Order identifier.</param>
-        /// <param name="request">Payload containing the Stripe payment intent identifier.</param>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        /// <returns>204 No Content once the payment is confirmed.</returns>
+        /// <remarks>
+        /// Verifies that the order belongs to the caller and that the Stripe PaymentIntent succeeded
+        /// before updating the order status and emailing the digital receipt.
+        /// </remarks>
+        /// <param name="orderId">Unique identifier of the order to confirm.</param>
+        /// <param name="request">Payload containing the Stripe PaymentIntent identifier.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>No content response once the payment has been verified and recorded.</returns>
         [HttpPatch("{orderId:int}/confirm-payment")]
         [Authorize(Roles = "Buyer, Producer")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -78,6 +90,7 @@ namespace Tequio.Api.Controllers
         [ProducesResponseType(StatusCodes.Status402PaymentRequired)]
         [ProducesResponseType(StatusCodes.Status403Forbidden)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
         public async Task<IActionResult> ConfirmOrderPaymentAsync(
             int orderId,
             [FromBody] ConfirmOrderPaymentRequestDto request,
@@ -103,10 +116,10 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
-        /// Retrieves the order history and digital receipts of the authenticated buyer.
+        /// Retrieves the complete order history, delivery codes, and package details of the authenticated buyer.
         /// </summary>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        /// <returns>200 OK with the buyer's list of orders and package details.</returns>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>List of historical and active orders belonging to the authenticated buyer.</returns>
         [HttpGet("me")]
         [Authorize(Roles = "Buyer, Producer")]
         [ProducesResponseType(typeof(List<BuyerOrderHistoryDto>), StatusCodes.Status200OK)]
@@ -128,11 +141,15 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
-        /// Validates and burns a buyer's delivery code for a batch owned by the authenticated producer.
+        /// Validates and permanently redeems a buyer's delivery code during physical handoff.
         /// </summary>
-        /// <param name="request">Payload containing the delivery code to validate.</param>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        /// <returns>200 OK with physical delivery confirmation details.</returns>
+        /// <remarks>
+        /// Only the producer who owns the associated batch can redeem the code. Returns <c>409 Conflict</c>
+        /// if the order was already delivered, cancelled, or is not paid.
+        /// </remarks>
+        /// <param name="request">Payload containing the alphanumeric delivery code presented by the buyer.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>Physical delivery confirmation details including buyer and package summary.</returns>
         [HttpPost("validate-delivery")]
         [Authorize(Roles = "Producer")]
         [ProducesResponseType(typeof(ValidateDeliveryResponseDto), StatusCodes.Status200OK)]

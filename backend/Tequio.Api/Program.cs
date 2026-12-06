@@ -1,9 +1,12 @@
-using Stripe;
+using System.Reflection;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using QuestPDF.Infrastructure;
+using Stripe;
 using Tequio.Api.Middlewares;
 using Tequio.Domain.Email;
 using Tequio.Domain.Repositories;
@@ -16,7 +19,6 @@ using Tequio.Infrastructure.Models;
 using Tequio.Infrastructure.Repositories;
 using Tequio.Infrastructure.Security;
 using Tequio.Infrastructure.Services;
-using QuestPDF.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -48,6 +50,7 @@ builder.Services.PostConfigure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(opti
         {
             return defaultResponse(context);
         }
+
         return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new
         {
             error = "Verifica los campos obligatorios, sus longitudes y las coordenadas.",
@@ -58,7 +61,43 @@ builder.Services.PostConfigure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(opti
 });
 
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Tequio API",
+        Version = "v1",
+        Description = "API REST para la gestión de ventas crowd-buying por lotes de pequeños productores artesanales."
+    });
+
+    string apiXmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    string apiXmlPath = Path.Combine(AppContext.BaseDirectory, apiXmlFile);
+    if (System.IO.File.Exists(apiXmlPath))
+    {
+        options.IncludeXmlComments(apiXmlPath, includeControllerXmlComments: true);
+    }
+
+    string domainXmlPath = Path.Combine(AppContext.BaseDirectory, "Tequio.Domain.xml");
+    if (System.IO.File.Exists(domainXmlPath))
+    {
+        options.IncludeXmlComments(domainXmlPath);
+    }
+
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Ingresa únicamente el token JWT obtenido en POST /api/v1/auth/login."
+    });
+
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+    });
+});
 
 builder.Services
     .AddOptions<EmailOptions>()
@@ -141,6 +180,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 {
                     context.Fail("La cuenta requiere iniciar sesión nuevamente tras su autorización.");
                 }
+
                 return Task.CompletedTask;
             }
         };
@@ -209,7 +249,12 @@ bool isSwaggerEnabled = app.Environment.IsDevelopment()
 if (isSwaggerEnabled)
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "Tequio API v1");
+        options.DocumentTitle = "Tequio API - Documentación Swagger";
+        options.DisplayRequestDuration();
+    });
 }
 
 app.UseCors("TequioCorsPolicy");

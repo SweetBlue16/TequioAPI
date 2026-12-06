@@ -4,10 +4,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Tequio.Api.Controllers
 {
     /// <summary>
-    /// Provides health check endpoints to verify that the Tequio API service is online.
+    /// Exposes lightweight health check endpoints to verify that the Tequio API service is online.
     /// </summary>
     [ApiController]
     [Route("api/v1/health")]
+    [Produces("application/json")]
     public class HealthController : ControllerBase
     {
         private readonly ILogger<HealthController> _logger;
@@ -15,12 +16,27 @@ namespace Tequio.Api.Controllers
         /// <summary>
         /// Initializes a new instance of the <see cref="HealthController"/> class.
         /// </summary>
-        /// <param name="logger">The logger instance for health check diagnostics.</param>
+        /// <param name="logger">Structured logger for health check diagnostics.</param>
         public HealthController(ILogger<HealthController> logger)
         {
             _logger = logger;
         }
 
+        /// <summary>
+        /// Verifies that the API process is running and able to respond to HTTP requests.
+        /// </summary>
+        /// <remarks>
+        /// Publicly accessible endpoint intended for uptime probes and deployment smoke checks.
+        ///
+        /// Ejemplo de respuesta exitosa (200 OK):
+        ///
+        ///     {
+        ///         "status": "Healthy",
+        ///         "message": "El servicio de Tequio está en línea y funcionando correctamente.",
+        ///         "timestampUtc": "2026-12-06T18:56:00Z"
+        ///     }
+        /// </remarks>
+        /// <returns>Operational status indicator, Spanish message, and current UTC timestamp.</returns>
         [HttpGet]
         [AllowAnonymous]
         [ProducesResponseType(typeof(HealthStatusResponse), StatusCodes.Status200OK)]

@@ -8,19 +8,43 @@ using Tequio.Domain.Services;
 namespace Tequio.Api.Middlewares
 {
     /// <summary>
-    /// Global middleware to intercept specific exceptions and format HTTP responses.
+    /// Centralized HTTP middleware that intercepts domain, validation, payment, email, and database
+    /// exceptions and translates them into standardized JSON error responses (<c>{ "error": "..." }</c>).
     /// </summary>
+    /// <remarks>
+    /// Maps domain and infrastructure exceptions to HTTP status codes:
+    /// <c>400</c> (<see cref="ArgumentException"/>),
+    /// <c>401</c> (<see cref="UnauthorizedAccessException"/>),
+    /// <c>402</c> (<see cref="OrderPaymentFailedException"/>),
+    /// <c>403</c> (<see cref="ProductOwnershipException"/>, <see cref="ReportAccessForbiddenException"/>),
+    /// <c>404</c> (<see cref="KeyNotFoundException"/>),
+    /// <c>409</c> (<see cref="DeliveryPointConflictException"/>, <see cref="ProductConflictException"/>, <see cref="OrderConflictException"/>),
+    /// <c>429</c> (<see cref="VerificationCodeRateLimitException"/> with <c>Retry-After</c> header),
+    /// <c>500</c> (<see cref="SqlException"/>, <see cref="InvalidOperationException"/>),
+    /// <c>502</c> (<see cref="PaymentProcessingException"/>), and
+    /// <c>503</c> (<see cref="EmailDeliveryException"/>).
+    /// </remarks>
     public class GlobalExceptionMiddleware
     {
         private readonly RequestDelegate _next;
         private readonly ILogger<GlobalExceptionMiddleware> _logger;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="GlobalExceptionMiddleware"/> class.
+        /// </summary>
+        /// <param name="next">Next middleware delegate in the ASP.NET Core request pipeline.</param>
+        /// <param name="logger">Structured logger used to record intercepted warnings and errors.</param>
         public GlobalExceptionMiddleware(RequestDelegate next, ILogger<GlobalExceptionMiddleware> logger)
         {
             _next = next;
             _logger = logger;
         }
 
+        /// <summary>
+        /// Executes the downstream request pipeline and converts handled exceptions into JSON HTTP error responses.
+        /// </summary>
+        /// <param name="context">Current HTTP context for the incoming request.</param>
+        /// <returns>Task representing the asynchronous middleware execution.</returns>
         public async Task InvokeAsync(HttpContext context)
         {
             try
@@ -98,8 +122,12 @@ namespace Tequio.Api.Middlewares
         }
 
         /// <summary>
-        /// Formats and writes the exception response as JSON.
+        /// Writes a JSON payload containing the Spanish error message and sets the HTTP status code.
         /// </summary>
+        /// <param name="context">Current HTTP context.</param>
+        /// <param name="statusCode">HTTP status code to assign to the response.</param>
+        /// <param name="message">Localized error message returned in the <c>error</c> JSON field.</param>
+        /// <returns>Task representing the asynchronous response write operation.</returns>
         private static Task HandleExceptionAsync(HttpContext context, HttpStatusCode statusCode, string message)
         {
             context.Response.ContentType = "application/json";

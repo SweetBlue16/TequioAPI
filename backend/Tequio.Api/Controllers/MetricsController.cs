@@ -7,10 +7,11 @@ using Tequio.Domain.Services;
 namespace Tequio.Api.Controllers
 {
     /// <summary>
-    /// Controller exposing REST endpoints for producer and administrator statistical dashboards.
+    /// Exposes REST endpoints for role-scoped statistical dashboards for producers and administrators.
     /// </summary>
     [ApiController]
     [Route("api/v1/metrics")]
+    [Produces("application/json")]
     public class MetricsController : ControllerBase
     {
         private readonly IMetricsService _metricsService;
@@ -19,8 +20,8 @@ namespace Tequio.Api.Controllers
         /// <summary>
         /// Initializes a new instance of the <see cref="MetricsController"/> class.
         /// </summary>
-        /// <param name="metricsService">Metrics business service.</param>
-        /// <param name="logger">Controller logger.</param>
+        /// <param name="metricsService">Domain service computing aggregated sales and batch KPIs.</param>
+        /// <param name="logger">Structured logger for dashboard queries.</param>
         public MetricsController(IMetricsService metricsService, ILogger<MetricsController> logger)
         {
             _metricsService = metricsService;
@@ -28,11 +29,15 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
-        /// Retrieves statistical dashboard metrics strictly isolated for the authenticated producer.
+        /// Retrieves statistical dashboard metrics strictly isolated to the authenticated producer's batches and orders.
         /// </summary>
+        /// <remarks>
+        /// The producer identifier is extracted from the JWT token to prevent cross-producer data access.
+        /// Returns <c>400 Bad Request</c> when <c>startDate</c> is later than <c>endDate</c>.
+        /// </remarks>
         /// <param name="filter">Optional date range query parameters.</param>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        /// <returns>200 OK response containing producer KPIs and chart breakdowns.</returns>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>Producer KPIs, revenue totals, and chart series for the requested period.</returns>
         [HttpGet("producer")]
         [Authorize(Roles = "Producer")]
         [ProducesResponseType(typeof(ProducerDashboardResponseDto), StatusCodes.Status200OK)]
@@ -61,11 +66,15 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
-        /// Retrieves global platform statistical dashboard metrics for administrators.
+        /// Retrieves global platform statistical dashboard metrics for administrators and master administrators.
         /// </summary>
-        /// <param name="filter">Optional date range and category query parameters.</param>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        /// <returns>200 OK response containing platform-wide KPIs and breakdowns.</returns>
+        /// <remarks>
+        /// Aggregates revenue, active batches, user adoption, and category breakdowns across all producers.
+        /// Returns <c>400 Bad Request</c> when the provided date range is invalid.
+        /// </remarks>
+        /// <param name="filter">Optional date range and category filter parameters.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>Platform-wide KPIs and analytical breakdowns for the requested period.</returns>
         [HttpGet("admin")]
         [Authorize(Roles = "Admin,MasterAdmin")]
         [ProducesResponseType(typeof(AdminDashboardResponseDto), StatusCodes.Status200OK)]

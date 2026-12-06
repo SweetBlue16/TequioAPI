@@ -6,11 +6,12 @@ using Tequio.Domain.Services;
 namespace Tequio.Api.Controllers
 {
     /// <summary>
-    /// Controller responsible for handling multimedia uploads.
+    /// Handles authenticated multimedia uploads to cloud storage for user profiles and product catalogs.
     /// </summary>
     [ApiController]
     [Route("api/v1/files")]
     [Authorize]
+    [Produces("application/json")]
     public class FilesController : ControllerBase
     {
         private readonly IFileService _fileService;
@@ -19,8 +20,8 @@ namespace Tequio.Api.Controllers
         /// <summary>
         /// Initializes a new instance of the <see cref="FilesController"/> class.
         /// </summary>
-        /// <param name="fileService">File upload business service.</param>
-        /// <param name="logger">Controller logger.</param>
+        /// <param name="fileService">Domain service validating image format/size and delegating cloud upload.</param>
+        /// <param name="logger">Structured logger for file upload operations.</param>
         public FilesController(IFileService fileService, ILogger<FilesController> logger)
         {
             _fileService = fileService;
@@ -28,9 +29,25 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
-        /// Uploads an image file to the cloud storage provider and returns its public URL.
+        /// Validates and uploads an image file to Cloudinary, returning its publicly accessible HTTPS URL.
         /// </summary>
+        /// <remarks>
+        /// Accepts <c>multipart/form-data</c>. Rejects empty files, unsupported image extensions,
+        /// or payloads exceeding the configured maximum file size.
+        ///
+        /// Ejemplo de respuesta exitosa (200 OK):
+        ///
+        ///     {
+        ///         "mensaje": "Archivo subido exitosamente.",
+        ///         "url": "https://res.cloudinary.com/tequio/image/upload/v1700000000/sample.jpg"
+        ///     }
+        /// </remarks>
+        /// <param name="file">Image file sent as multipart form data.</param>
+        /// <returns>Confirmation message along with the public URL of the stored image.</returns>
         [HttpPost("image")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> UploadImage(IFormFile file)
         {
             if (_logger.IsEnabled(LogLevel.Information))
