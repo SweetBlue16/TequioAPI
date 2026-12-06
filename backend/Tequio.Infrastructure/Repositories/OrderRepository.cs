@@ -349,5 +349,50 @@ namespace Tequio.Infrastructure.Repositories
                 }
             }
         }
+
+        /// <inheritdoc />
+        public async Task ConfirmOrderPaymentAsync(
+            int orderId,
+            int buyerId,
+            string paymentIntentId,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await ExecuteWithConnectionAsync(
+                    async connection =>
+                    {
+                        await using DbCommand command = connection.CreateCommand();
+                        command.CommandText = "dbo.USP_ConfirmOrderPayment";
+                        command.CommandType = CommandType.StoredProcedure;
+
+                        command.Parameters.Add(new SqlParameter("@orderId", SqlDbType.Int)
+                        {
+                            Value = orderId
+                        });
+                        command.Parameters.Add(new SqlParameter("@buyerId", SqlDbType.Int)
+                        {
+                            Value = buyerId
+                        });
+                        command.Parameters.Add(new SqlParameter("@paymentIntentId", SqlDbType.NVarChar, 255)
+                        {
+                            Value = paymentIntentId.Trim()
+                        });
+
+                        return await command.ExecuteNonQueryAsync(cancellationToken);
+                    },
+                    cancellationToken);
+            }
+            catch (SqlException exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Error SQL {ErrorNumber} al confirmar el pago de la orden {OrderId} para el comprador {BuyerId}.",
+                    exception.Number,
+                    orderId,
+                    buyerId);
+                throw SqlExceptionMapper.Map(exception);
+            }
+        }
     }
 }

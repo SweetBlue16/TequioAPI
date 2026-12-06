@@ -64,6 +64,45 @@ namespace Tequio.Api.Controllers
         }
 
         /// <summary>
+        /// Confirms a Stripe Sandbox payment intent and marks the authenticated buyer's order as paid.
+        /// </summary>
+        /// <param name="orderId">Order identifier.</param>
+        /// <param name="request">Payload containing the Stripe payment intent identifier.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>204 No Content once the payment is confirmed.</returns>
+        [HttpPatch("{orderId:int}/confirm-payment")]
+        [Authorize(Roles = "Buyer, Producer")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status402PaymentRequired)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> ConfirmOrderPaymentAsync(
+            int orderId,
+            [FromBody] ConfirmOrderPaymentRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            int buyerId = User.GetUserId();
+
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation(
+                    "El comprador {BuyerId} solicitó confirmar el pago de la orden {OrderId}.",
+                    buyerId,
+                    orderId);
+            }
+
+            await _orderService.ConfirmOrderPaymentAsync(
+                buyerId,
+                orderId,
+                request.PaymentIntentId,
+                cancellationToken);
+
+            return NoContent();
+        }
+
+        /// <summary>
         /// Retrieves the order history and digital receipts of the authenticated buyer.
         /// </summary>
         /// <param name="cancellationToken">Cancellation token.</param>

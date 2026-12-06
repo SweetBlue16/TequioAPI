@@ -48,6 +48,20 @@ namespace Tequio.Domain.Services
             int producerId,
             ValidateDeliveryRequestDto request,
             CancellationToken cancellationToken = default);
+    
+        /// <summary>
+        /// Verifies the Stripe Sandbox payment intent status and marks the order as paid.
+        /// </summary>
+        /// <param name="buyerId">Authenticated buyer identifier.</param>
+        /// <param name="orderId">Order identifier to confirm.</param>
+        /// <param name="paymentIntentId">Stripe payment intent identifier.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        Task ConfirmOrderPaymentAsync(
+            int buyerId,
+            int orderId,
+            string paymentIntentId,
+            CancellationToken cancellationToken = default);
+
     }
 
     /// <summary>
@@ -410,6 +424,40 @@ namespace Tequio.Domain.Services
 
             string normalized = status.Trim().ToLowerInvariant();
             return normalized is "canceled" or "cancelled" or "failed" or "rejected";
+        }
+
+        /// <inheritdoc />
+        public async Task ConfirmOrderPaymentAsync(
+            int buyerId,
+            int orderId,
+            string paymentIntentId,
+            CancellationToken cancellationToken = default)
+        {
+            if (buyerId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.OrderBuyerIdRequired);
+            }
+
+            if (orderId <= 0 || string.IsNullOrWhiteSpace(paymentIntentId))
+            {
+                throw new ArgumentException(ErrorMessages.PaymentIntentIdRequired);
+            }
+
+            PaymentConfirmationResultDto confirmation = await _stripePaymentService.ConfirmPaymentStatusAsync(
+                paymentIntentId.Trim(),
+                cancellationToken);
+
+            if (!confirmation.IsSucceeded)
+            {
+                throw new OrderPaymentFailedException(
+                    confirmation.FailureMessage ?? ErrorMessages.OrderPaymentRejected);
+            }
+
+            await _orderRepository.ConfirmOrderPaymentAsync(
+                orderId,
+                buyerId,
+                confirmation.PaymentIntentId,
+                cancellationToken);
         }
     }
 }
