@@ -34,7 +34,7 @@ namespace Tequio.Api.Controllers
         /// <param name="cancellationToken">Cancellation token.</param>
         /// <returns>201 Created with order details and Stripe client secret.</returns>
         [HttpPost]
-        [Authorize(Roles = "Buyer")]
+        [Authorize(Roles = "Buyer, Producer")]
         [ProducesResponseType(typeof(CreateOrderResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -69,7 +69,7 @@ namespace Tequio.Api.Controllers
         /// <param name="cancellationToken">Cancellation token.</param>
         /// <returns>200 OK with the buyer's list of orders and package details.</returns>
         [HttpGet("me")]
-        [Authorize(Roles = "Buyer")]
+        [Authorize(Roles = "Buyer, Producer")]
         [ProducesResponseType(typeof(List<BuyerOrderHistoryDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status403Forbidden)]

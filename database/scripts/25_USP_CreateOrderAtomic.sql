@@ -93,9 +93,21 @@ BEGIN
             SELECT 1
             FROM dbo.[User] WITH (HOLDLOCK)
             WHERE Id = @buyerId
+                AND RoleId IN (1, 2)
+                AND IsVerified = 1
         )
         BEGIN
-            THROW 50302, N'Tu cuenta de comprador no se encuentra registrada.', 1;
+            THROW 50302, N'Necesitas una cuenta verificada de comprador o productor para apartar lotes.', 1;
+        END;
+
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.Batch AS b WITH (UPDLOCK, HOLDLOCK)
+            WHERE b.Id = @batchId
+                AND b.ProducerId = @buyerId
+        )
+        BEGIN
+            THROW 50306, N'No puedes apartar paquetes de tu propio lote.', 1;
         END;
 
         IF NOT EXISTS (
