@@ -178,5 +178,78 @@ namespace Tequio.Api.Controllers
 
             return Ok(result);
         }
+
+        /// <summary>
+        /// Previews buyer and package details for a delivery code without consuming it.
+        /// </summary>
+        /// <remarks>
+        /// Verifies that the delivery code exists, is unused, paid, and belongs to a batch owned by the caller.
+        /// </remarks>
+        /// <param name="request">Payload containing the delivery code and optional batch identifier.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>Buyer and package breakdown for handover verification.</returns>
+        [HttpPost("preview-delivery")]
+        [Authorize(Roles = "Producer")]
+        [ProducesResponseType(typeof(PreviewDeliveryResponseDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> PreviewDeliveryAsync(
+            [FromBody] PreviewDeliveryRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            int producerId = User.GetUserId();
+
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation(
+                    "El productor {ProducerId} solicitó previsualizar un código de entrega física.",
+                    producerId);
+            }
+
+            PreviewDeliveryResponseDto result = await _orderService.PreviewPhysicalDeliveryAsync(
+                producerId,
+                request,
+                cancellationToken);
+
+            return Ok(result);
+        }
+
+        /// <summary>
+        /// Retrieves confirmed physical deliveries and completion counters for a batch owned by the caller.
+        /// </summary>
+        /// <param name="batchId">Unique identifier of the batch to inspect.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
+        /// <returns>Order completion counters and list of confirmed physical deliveries.</returns>
+        [HttpGet("batch/{batchId:int}/deliveries")]
+        [Authorize(Roles = "Producer")]
+        [ProducesResponseType(typeof(BatchDeliveriesResponseDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetBatchDeliveriesAsync(
+            int batchId,
+            CancellationToken cancellationToken = default)
+        {
+            int producerId = User.GetUserId();
+
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation(
+                    "El productor {ProducerId} solicitó consultar las entregas confirmadas del lote {BatchId}.",
+                    producerId,
+                    batchId);
+            }
+
+            BatchDeliveriesResponseDto result = await _orderService.GetBatchConfirmedDeliveriesAsync(
+                batchId,
+                producerId,
+                cancellationToken);
+
+            return Ok(result);
+        }
     }
 }

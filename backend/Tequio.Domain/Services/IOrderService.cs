@@ -48,7 +48,7 @@ namespace Tequio.Domain.Services
             int producerId,
             ValidateDeliveryRequestDto request,
             CancellationToken cancellationToken = default);
-    
+
         /// <summary>
         /// Verifies the Stripe Sandbox payment intent status and marks the order as paid.
         /// </summary>
@@ -62,6 +62,29 @@ namespace Tequio.Domain.Services
             string paymentIntentId,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Previews a physical delivery code for a batch belonging to the authenticated producer without burning it.
+        /// </summary>
+        /// <param name="producerId">Authenticated producer identifier.</param>
+        /// <param name="request">Delivery preview request payload.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>Buyer and package breakdown for physical handover verification.</returns>
+        Task<PreviewDeliveryResponseDto> PreviewPhysicalDeliveryAsync(
+            int producerId,
+            PreviewDeliveryRequestDto request,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Retrieves confirmed physical deliveries and completion counters for a batch owned by the producer.
+        /// </summary>
+        /// <param name="batchId">Batch identifier.</param>
+        /// <param name="producerId">Authenticated producer identifier.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>Summary counters and list of confirmed physical deliveries.</returns>
+        Task<BatchDeliveriesResponseDto> GetBatchConfirmedDeliveriesAsync(
+            int batchId,
+            int producerId,
+            CancellationToken cancellationToken = default);
     }
 
     /// <summary>
@@ -72,6 +95,7 @@ namespace Tequio.Domain.Services
         private const string DefaultCurrency = "mxn";
 
         private readonly IOrderRepository _orderRepository;
+        private readonly IDeliveryReadRepository _deliveryReadRepository;
         private readonly IStripePaymentService _stripePaymentService;
         private readonly IEmailService _emailService;
         private readonly IUserRepository _userRepository;
@@ -82,6 +106,7 @@ namespace Tequio.Domain.Services
         /// Initializes a new instance of the <see cref="OrderService"/> class.
         /// </summary>
         /// <param name="orderRepository">Order stored-procedure repository.</param>
+        /// <param name="deliveryReadRepository">Read-only delivery preview and batch delivery history repository.</param>
         /// <param name="stripePaymentService">Stripe Sandbox payment gateway service.</param>
         /// <param name="emailService">Asynchronous SMTP email delivery service.</param>
         /// <param name="userRepository">User profile repository for buyer contact details.</param>
@@ -89,6 +114,7 @@ namespace Tequio.Domain.Services
         /// <param name="logger">Service logger.</param>
         public OrderService(
             IOrderRepository orderRepository,
+            IDeliveryReadRepository deliveryReadRepository,
             IStripePaymentService stripePaymentService,
             IEmailService emailService,
             IUserRepository userRepository,
@@ -96,6 +122,7 @@ namespace Tequio.Domain.Services
             ILogger<OrderService> logger)
         {
             _orderRepository = orderRepository;
+            _deliveryReadRepository = deliveryReadRepository;
             _stripePaymentService = stripePaymentService;
             _emailService = emailService;
             _userRepository = userRepository;
@@ -220,6 +247,85 @@ namespace Tequio.Domain.Services
 
             return await _orderRepository.ValidatePhysicalDeliveryAsync(
                 request.DeliveryCode,
+                producerId,
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ConfirmOrderPaymentAsync(
+            int buyerId,
+            int orderId,
+            string paymentIntentId,
+            CancellationToken cancellationToken = default)
+        {
+            if (buyerId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.OrderBuyerIdRequired);
+            }
+
+            if (orderId <= 0 || string.IsNullOrWhiteSpace(paymentIntentId))
+            {
+                throw new ArgumentException(ErrorMessages.PaymentIntentIdRequired);
+            }
+
+            PaymentConfirmationResultDto confirmation = await _stripePaymentService.ConfirmPaymentStatusAsync(
+                paymentIntentId.Trim(),
+                cancellationToken);
+
+            if (!confirmation.IsSucceeded)
+            {
+                throw new OrderPaymentFailedException(
+                    confirmation.FailureMessage ?? ErrorMessages.OrderPaymentRejected);
+            }
+
+            await _orderRepository.ConfirmOrderPaymentAsync(
+                orderId,
+                buyerId,
+                confirmation.PaymentIntentId,
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task<PreviewDeliveryResponseDto> PreviewPhysicalDeliveryAsync(
+            int producerId,
+            PreviewDeliveryRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            if (producerId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.DeliveryProducerIdRequired);
+            }
+
+            if (request is null || string.IsNullOrWhiteSpace(request.DeliveryCode))
+            {
+                throw new ArgumentException(ErrorMessages.InvalidDeliveryCode);
+            }
+
+            return await _deliveryReadRepository.PreviewPhysicalDeliveryAsync(
+                request.DeliveryCode,
+                producerId,
+                request.BatchId,
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task<BatchDeliveriesResponseDto> GetBatchConfirmedDeliveriesAsync(
+            int batchId,
+            int producerId,
+            CancellationToken cancellationToken = default)
+        {
+            if (producerId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.DeliveryProducerIdRequired);
+            }
+
+            if (batchId <= 0)
+            {
+                throw new ArgumentException(ErrorMessages.InvalidBatchId);
+            }
+
+            return await _deliveryReadRepository.GetBatchConfirmedDeliveriesAsync(
+                batchId,
                 producerId,
                 cancellationToken);
         }
@@ -424,40 +530,6 @@ namespace Tequio.Domain.Services
 
             string normalized = status.Trim().ToLowerInvariant();
             return normalized is "canceled" or "cancelled" or "failed" or "rejected";
-        }
-
-        /// <inheritdoc />
-        public async Task ConfirmOrderPaymentAsync(
-            int buyerId,
-            int orderId,
-            string paymentIntentId,
-            CancellationToken cancellationToken = default)
-        {
-            if (buyerId <= 0)
-            {
-                throw new ArgumentException(ErrorMessages.OrderBuyerIdRequired);
-            }
-
-            if (orderId <= 0 || string.IsNullOrWhiteSpace(paymentIntentId))
-            {
-                throw new ArgumentException(ErrorMessages.PaymentIntentIdRequired);
-            }
-
-            PaymentConfirmationResultDto confirmation = await _stripePaymentService.ConfirmPaymentStatusAsync(
-                paymentIntentId.Trim(),
-                cancellationToken);
-
-            if (!confirmation.IsSucceeded)
-            {
-                throw new OrderPaymentFailedException(
-                    confirmation.FailureMessage ?? ErrorMessages.OrderPaymentRejected);
-            }
-
-            await _orderRepository.ConfirmOrderPaymentAsync(
-                orderId,
-                buyerId,
-                confirmation.PaymentIntentId,
-                cancellationToken);
         }
     }
 }

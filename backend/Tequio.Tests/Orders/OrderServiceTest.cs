@@ -17,6 +17,7 @@ namespace Tequio.Tests.Orders
     public class OrderServiceTest
     {
         private readonly Mock<IOrderRepository> _orderRepositoryMock;
+        private readonly Mock<IDeliveryReadRepository> _deliveryReadRepositoryMock;
         private readonly Mock<IStripePaymentService> _stripePaymentServiceMock;
         private readonly Mock<IEmailService> _emailServiceMock;
         private readonly Mock<IUserRepository> _userRepositoryMock;
@@ -30,6 +31,7 @@ namespace Tequio.Tests.Orders
         public OrderServiceTest()
         {
             _orderRepositoryMock = new Mock<IOrderRepository>();
+            _deliveryReadRepositoryMock = new Mock<IDeliveryReadRepository>();
             _stripePaymentServiceMock = new Mock<IStripePaymentService>();
             _emailServiceMock = new Mock<IEmailService>();
             _userRepositoryMock = new Mock<IUserRepository>();
@@ -38,6 +40,7 @@ namespace Tequio.Tests.Orders
 
             _service = new OrderService(
                 _orderRepositoryMock.Object,
+                _deliveryReadRepositoryMock.Object,
                 _stripePaymentServiceMock.Object,
                 _emailServiceMock.Object,
                 _userRepositoryMock.Object,
@@ -148,7 +151,7 @@ namespace Tequio.Tests.Orders
                     LogLevel.Error,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>((state, _) =>
-                        state.ToString() != null && state.ToString()!.Contains("TQ-000099")),
+                        string.Format("{0}", state).Contains("TQ-000099")),
                     smtpFailure,
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 Times.Once);
@@ -336,6 +339,80 @@ namespace Tequio.Tests.Orders
                 () => _service.ValidatePhysicalDeliveryAsync(otherProducerId, request));
 
             Assert.Equal(ErrorMessages.DeliveryProducerUnauthorized, exception.Message);
+        }
+
+        [Fact]
+        public async Task TestPreviewPhysicalDeliveryAsyncWithValidCodeShouldReturnBuyerAndPackagesSummary()
+        {
+            int producerId = 25;
+            var request = new PreviewDeliveryRequestDto
+            {
+                DeliveryCode = "TQ-A1B2C3D4E5F6",
+                BatchId = 4
+            };
+            var expected = new PreviewDeliveryResponseDto
+            {
+                OrderId = 99,
+                BatchId = 4,
+                BuyerId = 10,
+                BuyerFullName = "Jorge Alemán Pastor",
+                DeliveryCode = "TQ-A1B2C3D4E5F6",
+                TotalPaid = 1870.00m,
+                Packages = new List<DeliveryPackageSummaryDto>
+                {
+                    new() { PackageName = "Individual", Quantity = 1, UnitPrice = 150.00m, Subtotal = 150.00m }
+                }
+            };
+
+            _deliveryReadRepositoryMock
+                .Setup(r => r.PreviewPhysicalDeliveryAsync(
+                    request.DeliveryCode,
+                    producerId,
+                    request.BatchId,
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expected);
+
+            PreviewDeliveryResponseDto result = await _service.PreviewPhysicalDeliveryAsync(producerId, request);
+
+            Assert.Equal(99, result.OrderId);
+            Assert.Equal("Jorge Alemán Pastor", result.BuyerFullName);
+            Assert.Single(result.Packages);
+        }
+
+        [Fact]
+        public async Task TestGetBatchConfirmedDeliveriesAsyncWithValidBatchShouldReturnDeliveriesList()
+        {
+            int batchId = 4;
+            int producerId = 25;
+            var expected = new BatchDeliveriesResponseDto
+            {
+                TotalPaidOrders = 5,
+                DeliveredOrders = 2,
+                Items = new List<ConfirmedDeliveryItemDto>
+                {
+                    new()
+                    {
+                        OrderId = 99,
+                        BuyerId = 7,
+                        BuyerFullName = "Rosa Motes",
+                        TotalPaid = 1780.00m,
+                        DeliveryValidationDate = DateTime.UtcNow
+                    }
+                }
+            };
+
+            _deliveryReadRepositoryMock
+                .Setup(r => r.GetBatchConfirmedDeliveriesAsync(
+                    batchId,
+                    producerId,
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(expected);
+
+            BatchDeliveriesResponseDto result = await _service.GetBatchConfirmedDeliveriesAsync(batchId, producerId);
+
+            Assert.Equal(5, result.TotalPaidOrders);
+            Assert.Equal(2, result.DeliveredOrders);
+            Assert.Single(result.Items);
         }
 
         private void SetupSuccessfulOrderAndReceiptDependencies(
