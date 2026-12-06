@@ -1,40 +1,80 @@
-using System;
-using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 
 namespace Tequio.Infrastructure.Models;
 
+/// <summary>
+/// Entity Framework Core database context mapping Tequio domain entities, relationships,
+/// column constraints, and SQL Server trigger configurations.
+/// </summary>
 public partial class TequioDbContext : DbContext
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TequioDbContext"/> class for design-time tooling.
+    /// </summary>
     public TequioDbContext()
     {
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TequioDbContext"/> class using configured SQL Server options.
+    /// </summary>
+    /// <param name="options">Database context options provided by dependency injection.</param>
     public TequioDbContext(DbContextOptions<TequioDbContext> options)
         : base(options)
     {
     }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for producer base products.
+    /// </summary>
     public virtual DbSet<BaseProduct> BaseProducts { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for crowd-buying batches.
+    /// </summary>
     public virtual DbSet<Batch> Batches { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for shared physical delivery points.
+    /// </summary>
     public virtual DbSet<DeliveryPoint> DeliveryPoints { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for buyer orders.
+    /// </summary>
     public virtual DbSet<Order> Orders { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for individual package line items within orders.
+    /// </summary>
     public virtual DbSet<OrderDetail> OrderDetails { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for closed packages configured inside batches.
+    /// </summary>
     public virtual DbSet<Package> Packages { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for hierarchical product categories.
+    /// </summary>
     public virtual DbSet<ProductCategory> ProductCategories { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for platform authorization roles.
+    /// </summary>
     public virtual DbSet<Role> Roles { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for registered platform users.
+    /// </summary>
     public virtual DbSet<User> Users { get; set; }
 
+    /// <summary>
+    /// Gets or sets the <see cref="DbSet{TEntity}"/> for single-use OTP verification codes.
+    /// </summary>
     public virtual DbSet<VerificationCode> VerificationCodes { get; set; }
 
+    /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<BaseProduct>(entity =>
@@ -236,7 +276,5 @@ public partial class TequioDbContext : DbContext
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_VerificationCode_User");
         });
-
     }
-
 }

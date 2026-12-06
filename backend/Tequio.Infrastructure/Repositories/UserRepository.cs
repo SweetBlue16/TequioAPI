@@ -11,7 +11,8 @@ using Tequio.Infrastructure.Models;
 namespace Tequio.Infrastructure.Repositories
 {
     /// <summary>
-    /// Implementation of user profile data access using Entity Framework and Stored Procedures.
+    /// Executes SQL Server stored procedures for retrieving and updating user profiles
+    /// and promoting buyers to the producer role.
     /// </summary>
     public class UserRepository : IUserRepository
     {
@@ -19,11 +20,16 @@ namespace Tequio.Infrastructure.Repositories
 
         private readonly TequioDbContext _dbContext;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="UserRepository"/> class.
+        /// </summary>
+        /// <param name="dbContext">Application database context.</param>
         public UserRepository(TequioDbContext dbContext)
         {
             _dbContext = dbContext;
         }
 
+        /// <inheritdoc />
         public async Task<UserProfileDto> GetUserProfileAsync(int userId)
         {
             try
@@ -48,6 +54,7 @@ namespace Tequio.Infrastructure.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task UpdateProfilePictureAsync(int userId, string profilePictureUrl)
         {
             try
@@ -64,12 +71,14 @@ namespace Tequio.Infrastructure.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task UpdateUserProfileAsync(int userId, UpdateUserProfileDto request)
         {
             try
             {
                 await _dbContext.Database.ExecuteSqlRawAsync(
-                    "EXEC USP_UpdateUserProfile @userId, @firstName, @paternalLastName, @maternalLastName, @birthDate, @phoneNumber, @locality, @biography",
+                    "EXEC USP_UpdateUserProfile @userId, @firstName, @paternalLastName, @maternalLastName, " +
+                    "@birthDate, @phoneNumber, @locality, @biography",
                     new SqlParameter(UserIdParameter, userId),
                     new SqlParameter("@firstName", request.FirstName),
                     new SqlParameter("@paternalLastName", request.PaternalLastName),
@@ -94,20 +103,31 @@ namespace Tequio.Infrastructure.Repositories
                 Email = reader.GetString(reader.GetOrdinal("Email")),
                 FirstName = reader.GetString(reader.GetOrdinal("FirstName")),
                 PaternalLastName = reader.GetString(reader.GetOrdinal("PaternalLastName")),
-                MaternalLastName = reader.IsDBNull(reader.GetOrdinal("MaternalLastName")) ? null : reader.GetString(reader.GetOrdinal("MaternalLastName")),
+                MaternalLastName = reader.IsDBNull(reader.GetOrdinal("MaternalLastName"))
+                    ? null
+                    : reader.GetString(reader.GetOrdinal("MaternalLastName")),
                 BirthDate = reader.GetDateTime(reader.GetOrdinal("BirthDate")),
-                PhoneNumber = reader.IsDBNull(reader.GetOrdinal("PhoneNumber")) ? null : reader.GetString(reader.GetOrdinal("PhoneNumber")),
-                Locality = reader.IsDBNull(reader.GetOrdinal("Locality")) ? null : reader.GetString(reader.GetOrdinal("Locality")),
-                Biography = reader.IsDBNull(reader.GetOrdinal("Biography")) ? null : reader.GetString(reader.GetOrdinal("Biography")),
-                ProfilePictureUrl = reader.IsDBNull(reader.GetOrdinal("ProfilePictureUrl")) ? null : reader.GetString(reader.GetOrdinal("ProfilePictureUrl")),
+                PhoneNumber = reader.IsDBNull(reader.GetOrdinal("PhoneNumber"))
+                    ? null
+                    : reader.GetString(reader.GetOrdinal("PhoneNumber")),
+                Locality = reader.IsDBNull(reader.GetOrdinal("Locality"))
+                    ? null
+                    : reader.GetString(reader.GetOrdinal("Locality")),
+                Biography = reader.IsDBNull(reader.GetOrdinal("Biography"))
+                    ? null
+                    : reader.GetString(reader.GetOrdinal("Biography")),
+                ProfilePictureUrl = reader.IsDBNull(reader.GetOrdinal("ProfilePictureUrl"))
+                    ? null
+                    : reader.GetString(reader.GetOrdinal("ProfilePictureUrl")),
                 IsVerified = reader.GetBoolean(reader.GetOrdinal("IsVerified")),
                 RegistrationDate = reader.GetDateTime(reader.GetOrdinal("RegistrationDate"))
             };
         }
 
+        /// <inheritdoc />
         public async Task PromoteToProducerAsync(
-                    int userId,
-                    CancellationToken cancellationToken = default)
+            int userId,
+            CancellationToken cancellationToken = default)
         {
             try
             {

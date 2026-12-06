@@ -11,8 +11,10 @@ using Tequio.Infrastructure.Models;
 namespace Tequio.Infrastructure.Repositories;
 
 /// <summary>
-/// Uses only stored procedures for delivery point persistence.
+/// Executes SQL Server stored procedures for querying, creating, updating, and toggling
+/// the availability of physical delivery points.
 /// </summary>
+/// <param name="context">Application database context providing the underlying SQL Server connection.</param>
 public sealed class DeliveryPointRepository(TequioDbContext context) : IDeliveryPointRepository
 {
     /// <inheritdoc />
