@@ -18,19 +18,20 @@ Parameters:
                         Stripe PaymentIntentId).
 
 Business Rules Applied:
-    - Aggregates duplicate PackageId entries from @packages and validates that
+- Aggregates duplicate PackageId entries from @packages and validates that
       all identifiers and quantities are strictly positive (error 50301).
-    - Acquires pessimistic locks (HOLDLOCK on dbo.[User]; UPDLOCK, HOLDLOCK on
+- Acquires pessimistic locks (HOLDLOCK on dbo.[User]; UPDLOCK, HOLDLOCK on
       dbo.Batch and dbo.Package ordered by Package.Id ASC to prevent deadlocks)
-      to verify buyer existence (50302), active non-expired batch with active
+      to verify buyer existence (50302), prevents producers from purchasing
+      their own batches (50316), verifies active non-expired batch with active
       base product and delivery point (50303), package ownership (50304), and
       sufficient inventory (50305).
-    - Deducts AvailableQuantity immediately and computes TotalPaid from locked
+- Deducts AvailableQuantity immediately and computes TotalPaid from locked
       database prices rather than client-supplied values.
-    - Generates a collision-free delivery code (TQ- + 12 hex characters via
+- Generates a collision-free delivery code (TQ- + 12 hex characters via
       CRYPT_GEN_RANDOM) checked against both dbo.[Order] and
       dbo.DeliveryValidation under UPDLOCK, HOLDLOCK.
-    - Supports nested transactions via savepoint USP_CreateOrderAtomic_Save
+- Supports nested transactions via savepoint USP_CreateOrderAtomic_Save
       (26 characters).
 ===============================================================================
 */
@@ -144,7 +145,7 @@ BEGIN
                 AND b.ProducerId = @buyerId
         )
         BEGIN
-            THROW 50306, N'No puedes apartar paquetes de tu propio lote.', 1;
+            THROW 50316, N'No puedes apartar paquetes de tu propio lote.', 1;
         END;
 
         IF NOT EXISTS (

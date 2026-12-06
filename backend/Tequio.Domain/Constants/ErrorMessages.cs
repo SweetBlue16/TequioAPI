@@ -250,5 +250,9 @@
         public const string ManifestBatchNotFound = "El lote solicitado no existe.";
         public const string ManifestAccessForbidden =
             "No tienes permiso para consultar el manifiesto de un lote que no te pertenece.";
+        public const string OrderOwnBatchNotAllowed = "No puedes apartar paquetes de tu propio lote.";
+        public const string OrderPaymentIntentRequired = "El identificador de pago de Stripe es obligatorio.";
+        public const string OrderAlreadyCanceledOrRejected =
+            "La orden ya fue cancelada o rechazada y no puede confirmarse.";
     }
 }
