@@ -13,7 +13,8 @@ using Tequio.Infrastructure.Models;
 namespace Tequio.Infrastructure.Repositories;
 
 /// <summary>
-/// Executes authentication-related database procedures.
+/// Executes SQL Server stored procedures for user registration, credential lookup,
+/// password updates, and standard administrator management.
 /// </summary>
 public sealed class AuthRepository : IAuthRepository
 {
@@ -155,7 +156,8 @@ public sealed class AuthRepository : IAuthRepository
                     command.CommandText = "USP_UpdateUserPassword";
                     command.CommandType = CommandType.StoredProcedure;
                     command.Parameters.Add(new SqlParameter("@userId", SqlDbType.Int) { Value = userId });
-                    command.Parameters.Add(new SqlParameter("@newPasswordHash", SqlDbType.NVarChar, 255) { Value = passwordHash });
+                    command.Parameters.Add(
+                        new SqlParameter("@newPasswordHash", SqlDbType.NVarChar, 255) { Value = passwordHash });
 
                     await command.ExecuteNonQueryAsync(cancellationToken);
                     return null;
@@ -239,21 +241,22 @@ public sealed class AuthRepository : IAuthRepository
         }
     }
 
+    /// <inheritdoc />
     public async Task<bool> UserExistsAsync(string email, CancellationToken cancellationToken = default)
     {
         try
         {
             object? result = await ExecuteWithConnectionAsync(
-            async connection =>
-            {
-                await using DbCommand command = connection.CreateCommand();
-                command.CommandText = "SELECT COUNT(1) FROM [dbo].[User] WHERE [Email] = @email";
-                command.CommandType = CommandType.Text;
-                command.Parameters.Add(new SqlParameter("@email", email));
+                async connection =>
+                {
+                    await using DbCommand command = connection.CreateCommand();
+                    command.CommandText = "SELECT COUNT(1) FROM [dbo].[User] WHERE [Email] = @email";
+                    command.CommandType = CommandType.Text;
+                    command.Parameters.Add(new SqlParameter("@email", email));
 
-                return await command.ExecuteScalarAsync(cancellationToken);
-            },
-            cancellationToken);
+                    return await command.ExecuteScalarAsync(cancellationToken);
+                },
+                cancellationToken);
 
             return Convert.ToInt32(result, CultureInfo.InvariantCulture) > 0;
         }

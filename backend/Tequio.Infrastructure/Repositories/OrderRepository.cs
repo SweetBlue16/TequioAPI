@@ -12,7 +12,8 @@ using Tequio.Infrastructure.Models;
 namespace Tequio.Infrastructure.Repositories
 {
     /// <summary>
-    /// Executes Module 6 order and delivery stored procedures using ADO.NET over TequioDbContext.
+    /// Executes SQL Server stored procedures for atomic stock reservation, payment confirmation,
+    /// stock reversion, buyer order history, and physical delivery validation.
     /// </summary>
     public sealed class OrderRepository : IOrderRepository
     {

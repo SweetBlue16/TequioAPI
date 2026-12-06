@@ -8,82 +8,146 @@ using Tequio.Domain.VerificationCodes;
 namespace Tequio.Domain.Services;
 
 /// <summary>
-/// Contract for authentication and user-management operations.
+/// Contract for user registration, credential authentication, OTP verification,
+/// password recovery, and master-administrator provisioning workflows.
 /// </summary>
 public interface IAuthService
 {
     /// <summary>
-    /// Creates a user and sends an account-verification code.
+    /// Registers a public buyer or producer account, hashes the password with BCrypt,
+    /// and dispatches a six-digit account verification code by email.
     /// </summary>
+    /// <param name="request">User registration payload (only role IDs 1 and 2 are permitted).</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Numeric identifier of the newly registered user.</returns>
+    /// <exception cref="ArgumentException">Thrown when a role other than Buyer (1) or Producer (2) is requested.</exception>
     Task<int> RegisterUserAsync(
         RegisterRequestDto request,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Authenticates a user and returns a session token.
+    /// Verifies credentials and account activation status, returning a signed JWT on success.
     /// </summary>
+    /// <param name="request">Email and plaintext password submitted for login.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Signed JWT access token valid for the authenticated user.</returns>
+    /// <exception cref="UnauthorizedAccessException">
+    /// Thrown when credentials are invalid, the email is unverified, or an admin account is pending approval.
+    /// </exception>
     Task<string> AuthenticateUserAsync(
         LoginRequestDto request,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Validates an account-verification code.
+    /// Validates a six-digit account verification OTP code and activates the buyer or producer account.
     /// </summary>
+    /// <param name="request">Email address and verification code submitted by the user.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous verification operation.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the account does not exist, belongs to an administrator role, or the OTP code is invalid.
+    /// </exception>
     Task VerifyAccountAsync(
         VerifyAccountRequestDto request,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Sends a new account-verification code when the account exists and is pending verification.
+    /// Issues and emails a fresh verification code when the account exists, is unverified,
+    /// and does not hold an administrator role. Silently succeeds otherwise to prevent account enumeration.
     /// </summary>
+    /// <param name="email">Target user email address.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous resend operation.</returns>
     Task ResendVerificationCodeAsync(
         string email,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Sends a password-recovery code when the account exists.
+    /// Issues and emails a password recovery OTP code when the email matches a registered account.
+    /// Silently succeeds otherwise to prevent account enumeration.
     /// </summary>
+    /// <param name="email">Target user email address.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous recovery dispatch.</returns>
     Task SendPasswordRecoveryCodeAsync(
         string email,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Resets the user password after validating the recovery code.
+    /// Validates the password recovery OTP code and replaces the stored password hash with a new BCrypt hash.
     /// </summary>
-    /// <param name="request">Data containing email, OTP code, and new password.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="request">Payload containing email address, recovery OTP code, and new password.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous password reset.</returns>
+    /// <exception cref="ArgumentException">Thrown when the account does not exist or the OTP code is invalid.</exception>
     Task ResetPasswordAsync(
         ResetPasswordRequestDto request,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Retrieves all standard administrator accounts.
+    /// Retrieves all registered standard administrator accounts.
     /// </summary>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Collection of administrator user DTOs.</returns>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Collection of standard administrator account summaries.</returns>
     Task<IEnumerable<AdminUserDto>> GetAdminsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes a standard administrator account by its identifier.
+    /// Permanently removes a standard administrator account identified by its numeric ID.
     /// </summary>
-    /// <param name="adminId">Unique identifier of the administrator to delete.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="adminId">Unique identifier of the standard administrator to delete.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous deletion operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="adminId"/> is zero or negative.</exception>
     Task DeleteAdminAsync(int adminId, CancellationToken cancellationToken = default);
 
-    Task RegisterAdminAsync(RegisterRequestDto request,
+    /// <summary>
+    /// Creates a pending standard administrator account (or reuses an existing pending request)
+    /// and emails an authorization OTP code to the master administrator.
+    /// </summary>
+    /// <param name="request">Registration details for the prospective standard administrator.</param>
+    /// <param name="masterAdminEmail">Email address of the master administrator who must approve the account.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous admin registration workflow.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the email already belongs to a verified account or a non-administrator user.
+    /// </exception>
+    Task RegisterAdminAsync(
+        RegisterRequestDto request,
         string masterAdminEmail,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Resends authorization for an existing pending Admin, exclusively through MasterAdmin.</summary>
-    Task ResendAdminAuthorizationAsync(string adminEmail, string masterAdminEmail,
+    /// <summary>
+    /// Reissues an authorization OTP code to the master administrator for an already pending admin account.
+    /// </summary>
+    /// <param name="adminEmail">Email address of the pending standard administrator.</param>
+    /// <param name="masterAdminEmail">Email address of the master administrator receiving the code.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous resend operation.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when no pending administrator request exists or the account is already authorized.
+    /// </exception>
+    Task ResendAdminAuthorizationAsync(
+        string adminEmail,
+        string masterAdminEmail,
         CancellationToken cancellationToken = default);
 
-    Task AuthorizeAdminAsync(AuthorizeAdminRequestDto request,
+    /// <summary>
+    /// Validates the master administrator's OTP code and activates the pending standard administrator account.
+    /// </summary>
+    /// <param name="request">Pending administrator email and six-digit authorization code.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous authorization operation.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when no pending administrator request exists, the account is already authorized, or the code is invalid.
+    /// </exception>
+    Task AuthorizeAdminAsync(
+        AuthorizeAdminRequestDto request,
         CancellationToken cancellationToken = default);
 }
 
 /// <summary>
-/// Coordinates authentication, verification-code persistence, and email delivery.
+/// Orchestrates authentication, BCrypt password hashing, OTP code generation and validation,
+/// JWT issuance, and asynchronous security email delivery.
 /// </summary>
 public class AuthService : IAuthService
 {
@@ -100,6 +164,12 @@ public class AuthService : IAuthService
     /// <summary>
     /// Initializes a new instance of the <see cref="AuthService"/> class.
     /// </summary>
+    /// <param name="authRepository">Repository handling user and administrator persistence.</param>
+    /// <param name="jwtProvider">Provider generating signed JWT session tokens.</param>
+    /// <param name="verificationCodeGenerator">Cryptographic six-digit OTP code generator.</param>
+    /// <param name="verificationCodeRepository">Repository storing and validating OTP security codes.</param>
+    /// <param name="emailService">Service delivering security code emails asynchronously.</param>
+    /// <param name="logger">Structured logger for authentication audit events.</param>
     public AuthService(
         IAuthRepository authRepository,
         IJwtProvider jwtProvider,
@@ -262,6 +332,7 @@ public class AuthService : IAuthService
         }
     }
 
+    /// <inheritdoc />
     public async Task RegisterAdminAsync(RegisterRequestDto request, string masterAdminEmail, CancellationToken cancellationToken = default)
     {
         var existing = await _authRepository.GetUserVerificationDataAsync(request.Email, cancellationToken);
@@ -331,6 +402,7 @@ public class AuthService : IAuthService
         }
     }
 
+    /// <inheritdoc />
     public async Task AuthorizeAdminAsync(AuthorizeAdminRequestDto request, CancellationToken cancellationToken = default)
     {
         var user = await _authRepository.GetUserVerificationDataAsync(request.NewAdminEmail, cancellationToken);

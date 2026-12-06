@@ -3,13 +3,18 @@ using Tequio.Domain.Email;
 namespace Tequio.Domain.Repositories;
 
 /// <summary>
-/// Defines persistence operations for purpose-specific verification codes.
+/// Data access contract for stored procedures that issue, invalidate, and validate single-use OTP security codes.
 /// </summary>
 public interface IVerificationCodeRepository
 {
     /// <summary>
-    /// Invalidates active codes of the same type and persists a new code.
+    /// Invalidates any active verification codes of the same purpose for the user and persists a newly generated code.
     /// </summary>
+    /// <param name="userId">Unique identifier of the user associated with the code.</param>
+    /// <param name="verificationCode">Six-digit security code to store.</param>
+    /// <param name="type">Workflow purpose of the code (account verification, password recovery, or admin authorization).</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous persistence operation.</returns>
     Task SaveAsync(
         int userId,
         string verificationCode,
@@ -17,8 +22,13 @@ public interface IVerificationCodeRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Validates and consumes the latest verification code through the database procedure.
+    /// Validates the latest active security code for the specified user and purpose, marking it as consumed on success.
     /// </summary>
+    /// <param name="userId">Unique identifier of the user submitting the code.</param>
+    /// <param name="verificationCode">Six-digit security code to verify.</param>
+    /// <param name="type">Expected workflow purpose of the code.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>Task representing the asynchronous validation operation.</returns>
     Task ValidateAsync(
         int userId,
         string verificationCode,

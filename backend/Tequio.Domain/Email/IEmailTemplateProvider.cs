@@ -3,7 +3,8 @@ using Tequio.Domain.Dtos;
 namespace Tequio.Domain.Email;
 
 /// <summary>
-/// Creates localized security code email content without sending it.
+/// Renders localized plain-text and branded HTML email content for security codes and order receipts
+/// independently from SMTP transport.
 /// </summary>
 public interface IEmailTemplateProvider
 {

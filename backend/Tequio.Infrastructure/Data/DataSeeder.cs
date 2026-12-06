@@ -7,7 +7,7 @@ using Tequio.Infrastructure.Models;
 namespace Tequio.Infrastructure.Data
 {
     /// <summary>
-    /// Seeds initial required data into the database securely without hardcoding credentials.
+    /// Seeds initial required data into SQL Server at startup without hardcoding credentials in source code.
     /// </summary>
     public class DataSeeder
     {
@@ -18,7 +18,9 @@ namespace Tequio.Infrastructure.Data
         /// Initializes a new instance of the <see cref="DataSeeder"/> class.
         /// </summary>
         /// <param name="dbContext">Application database context.</param>
-        /// <param name="configuration">Application configuration provider.</param>
+        /// <param name="configuration">
+        /// Application configuration providing <c>MasterAdmin:Email</c> and <c>MasterAdmin:Password</c>.
+        /// </param>
         public DataSeeder(TequioDbContext dbContext, IConfiguration configuration)
         {
             _dbContext = dbContext;
@@ -26,8 +28,13 @@ namespace Tequio.Infrastructure.Data
         }
 
         /// <summary>
-        /// Ensures the master administrator account exists in the database using configured credentials.
+        /// Ensures the initial verified master administrator account (role ID 4) exists in SQL Server,
+        /// creating it with a BCrypt password hash when absent.
         /// </summary>
+        /// <returns>Task representing the asynchronous seeding operation.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when <c>MasterAdmin:Email</c> or <c>MasterAdmin:Password</c> is missing from configuration.
+        /// </exception>
         public virtual async Task SeedAdminAsync()
         {
             string email = _configuration["MasterAdmin:Email"] ?? string.Empty;

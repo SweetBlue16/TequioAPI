@@ -45,7 +45,9 @@ namespace Tequio.Domain.Dtos
         public DateTime Deadline { get; set; }
 
         /// <summary>
-        /// Gets or sets the list of closed packages included in the batch (RN-01).
+        /// Gets or sets the list of closed packages included in the batch.
+        /// At least one package with a unique name is required, and the combined available stock
+        /// across all packages must cover <see cref="MinimumGoal"/>.
         /// </summary>
         [Required(ErrorMessage = "Debes agregar al menos un paquete cerrado al lote.")]
         [MinLength(1, ErrorMessage = "El lote debe incluir al menos un paquete cerrado válido.")]
