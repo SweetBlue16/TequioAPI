@@ -1,3 +1,26 @@
+/*
+===============================================================================
+Purpose:
+    Exposes platform-wide transactional volume, order payment/delivery status
+    breakdowns, batch lifecycle counts, and verified user totals by role
+    grouped by calendar month and product category for the admin dashboard.
+
+Author:
+    Tequio Backend Team
+
+Business Rules Applied:
+    - Computes ConfirmedTransactionVolume and SoldPackageCount strictly from
+      confirmed paid orders while separately tracking pending and
+      cancelled/failed/refunded orders as well as delivered vs pending pickups.
+    - Derives reporting periods from Order.TransactionDate with fallback to
+      Batch.PublicationDate and pre-aggregates OrderDetail quantities per
+      OrderId to prevent revenue double-counting.
+    - Counts platform users across roles (1 = Buyer, 2 = Producer, 3 = Admin,
+      4 = MasterAdmin) filtering strictly by IsVerified = 1, and preserves
+      COLLATE DATABASE_DEFAULT on status comparisons.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,11 +30,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- ==============================================================================
--- VIEW: dbo.VW_AdminGlobalMetrics
--- DESCRIPTION: Exposes platform-wide transactional, batch, order status, and
---              active user metrics grouped by period and product category.
--- ==============================================================================
 CREATE OR ALTER VIEW dbo.VW_AdminGlobalMetrics
 AS
 WITH OrderPackageSummary AS (

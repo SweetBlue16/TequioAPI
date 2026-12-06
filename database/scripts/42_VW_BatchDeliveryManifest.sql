@@ -1,3 +1,23 @@
+/*
+===============================================================================
+Purpose:
+    Exposes denormalized batch delivery manifest line items joining batch,
+    base product, delivery point, producer, buyer, order, package, and
+    physical delivery validation data to support operational Excel exports.
+
+Author:
+    Tequio Backend Team
+
+Business Rules Applied:
+    - Formats standardized order folios (ORD-000000), full delivery point
+      addresses, and producer/buyer full names using COLLATE DATABASE_DEFAULT
+      to prevent collation mismatches with DeliveryPoint.City.
+    - Computes LineSubtotal per order detail row and resolves
+      DeliveryValidationDate from Order.DeliveryValidationDate with fallback to
+      DeliveryValidation.ValidatedAt.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,12 +27,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- ==============================================================================
--- VIEW: dbo.VW_BatchDeliveryManifest
--- DESCRIPTION: Exposes full delivery manifest line items per batch for Excel
---              export, joining batch, delivery point, producer, buyer, order,
---              and package details.
--- ==============================================================================
 CREATE OR ALTER VIEW dbo.VW_BatchDeliveryManifest
 AS
 SELECT

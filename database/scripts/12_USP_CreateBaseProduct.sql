@@ -1,4 +1,31 @@
-CREATE OR ALTER PROCEDURE USP_CreateBaseProduct
+/*
+===============================================================================
+Purpose:
+    Registers a new active base product in dbo.BaseProduct for an existing
+    producer and returns the generated identity value as NewProductId.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @producerId       : Unique identifier of the producer creating the product.
+    @categoryId       : Unique identifier of the product category.
+    @name             : Product display name (trimmed before storage).
+    @shortDescription : Brief product description (trimmed before storage).
+    @imageUrl         : Optional public URL for the product image.
+    @measurementUnit  : Measurement unit (e.g., kg, L, piece; trimmed).
+
+Business Rules Applied:
+    - Verifies that @producerId belongs to an existing user with producer
+      privileges (RoleId = 2), throwing error 50012 otherwise.
+    - Verifies that @categoryId exists in dbo.ProductCategory, throwing error
+      50013 otherwise.
+    - Prevents duplicate active product names for the same producer using
+      case-insensitive, trimmed comparison, throwing error 50014 on conflict.
+===============================================================================
+*/
+
+CREATE OR ALTER PROCEDURE dbo.USP_CreateBaseProduct
     @producerId INT,
     @categoryId INT,
     @name NVARCHAR(150),
@@ -10,35 +37,36 @@ BEGIN
     SET NOCOUNT ON;
 
     IF NOT EXISTS (
-        SELECT 1 
-        FROM [User] 
-        WHERE Id = @producerId AND RoleId = 2
+        SELECT 1
+        FROM dbo.[User]
+        WHERE Id = @producerId
+            AND RoleId = 2
     )
     BEGIN
         ;THROW 50012, 'Validation Error: Producer does not exist or lacks producer privileges.', 1;
-    END
+    END;
 
     IF NOT EXISTS (
-        SELECT 1 
-        FROM ProductCategory 
+        SELECT 1
+        FROM dbo.ProductCategory
         WHERE Id = @categoryId
     )
     BEGIN
         ;THROW 50013, 'Validation Error: The specified category does not exist.', 1;
-    END
+    END;
 
     IF EXISTS (
-        SELECT 1 
-        FROM BaseProduct 
-        WHERE ProducerId = @producerId 
-          AND LOWER(TRIM(Name)) = LOWER(TRIM(@name))
-          AND IsActive = 1
+        SELECT 1
+        FROM dbo.BaseProduct
+        WHERE ProducerId = @producerId
+            AND LOWER(TRIM(Name)) = LOWER(TRIM(@name))
+            AND IsActive = 1
     )
     BEGIN
         ;THROW 50014, 'Validation Error: An active product with the same name already exists for this producer.', 1;
-    END
+    END;
 
-    INSERT INTO BaseProduct (
+    INSERT INTO dbo.BaseProduct (
         ProducerId,
         CategoryId,
         Name,
@@ -58,5 +86,5 @@ BEGIN
     );
 
     SELECT SCOPE_IDENTITY() AS NewProductId;
-END
+END;
 GO

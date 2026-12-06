@@ -1,3 +1,34 @@
+/*
+===============================================================================
+Purpose:
+    Retrieves consolidated sales and batch KPIs along with monthly, category,
+    and status breakdowns strictly isolated for a single producer to populate
+    the Producer Dashboard across two result sets.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @producerId : Unique identifier of the authenticated producer.
+    @startDate  : Optional inclusive UTC start date filter for orders and batch
+                  publications.
+    @endDate    : Optional inclusive UTC end date filter for orders and batch
+                  publications.
+
+Business Rules Applied:
+    - Uses READ UNCOMMITTED isolation so analytical aggregations do not block
+      live transactional writes.
+    - Rejects null or non-positive @producerId (error 50701) and inverted date
+      ranges where @startDate > @endDate (error 50702).
+    - Isolates all KPIs and breakdown rows from dbo.VW_ProducerSalesMetrics to
+      @producerId, counting ConfirmedRevenue, PaidOrderCount, and
+      SoldPackageCount exclusively from confirmed paid orders (PAID, PAGADO,
+      COMPLETED, COMPLETADO, CONFIRMED, CONFIRMADO).
+    - Preserves COLLATE DATABASE_DEFAULT on status comparisons and uses
+      OPTION (RECOMPILE) to avoid parameter sniffing on optional date filters.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,11 +38,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- ==============================================================================
--- PROCEDURE: dbo.USP_GetProducerDashboard
--- DESCRIPTION: Returns consolidated KPIs and period/category/status breakdowns
---              strictly isolated for the requested producer.
--- ==============================================================================
 CREATE OR ALTER PROCEDURE dbo.USP_GetProducerDashboard
     @producerId INT,
     @startDate DATETIME = NULL,

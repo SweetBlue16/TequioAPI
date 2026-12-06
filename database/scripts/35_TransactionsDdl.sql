@@ -1,3 +1,28 @@
+/*
+===============================================================================
+Purpose:
+    Installs the Module 6 (Transactions) database objects: dbo.Payment and
+    dbo.DeliveryValidation tables, monetary and quantity check constraints,
+    unique and lookup indexes, and the dbo.OrderPackageItemType table-valued
+    parameter type.
+
+Author:
+    Tequio Backend Team
+
+Business Rules Applied:
+    - Guarantees non-negative payment/order amounts, positive package prices
+      and order quantities, and unique package line items per order
+      (UQ_OrderDetail_OrderId_PackageId).
+    - Enforces one-to-one physical delivery validation per order and unique
+      delivery codes through UQ_DeliveryValidation_OrderId,
+      UQ_DeliveryValidation_DeliveryCode, and filtered unique index
+      UX_Order_DeliveryCode.
+    - Prevents duplicate external payment intents via filtered unique index
+      UX_Payment_PaymentIntentId and defines dbo.OrderPackageItemType for
+      atomic order creation stored procedures.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,10 +32,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT ON;
 GO
-
--- ==============================================================================
--- MODULE 6 (TRANSACTIONS): NEW TABLES, ALTERATIONS, CONSTRAINTS, INDEXES & TVP
--- ==============================================================================
 
 IF OBJECT_ID(N'dbo.Payment', N'U') IS NULL
 BEGIN
@@ -46,10 +67,6 @@ BEGIN
     );
 END;
 GO
-
--- ==============================================================================
--- ALTER EXISTING TABLES: INTEGRITY CHECK CONSTRAINTS (Package, Order, OrderDetail)
--- ==============================================================================
 
 IF NOT EXISTS (
     SELECT 1
@@ -141,10 +158,6 @@ BEGIN
         CHECK (Amount >= 0);
 END;
 GO
-
--- ==============================================================================
--- INDEXES ON EXISTING AND NEW TABLES
--- ==============================================================================
 
 IF NOT EXISTS (
     SELECT 1

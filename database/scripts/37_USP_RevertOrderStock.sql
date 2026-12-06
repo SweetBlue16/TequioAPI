@@ -1,3 +1,30 @@
+/*
+===============================================================================
+Purpose:
+    Compensates a failed or cancelled pending order by atomically restoring
+    reserved package quantities to dbo.Package and marking the order and its
+    payment record as Failed/Cancelled.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @orderId       : Unique identifier of the pending order to revert.
+    @failureReason : Optional reason describing why the payment failed or was
+                     cancelled (defaults to a standard Spanish message).
+
+Business Rules Applied:
+    - Locks dbo.[Order], dbo.Package, and dbo.Payment with UPDLOCK, HOLDLOCK to
+      prevent race conditions with concurrent payment confirmations or double
+      reversals.
+    - Rejects missing orders (50307), orders already reverted or cancelled
+      (50308), and orders whose PaymentStatus or DeliveryStatus is no longer
+      Pending (50309) so paid or delivered orders cannot have stock restored.
+    - Supports nested transactions via savepoint USP_RevertOrderStock_Save
+      (25 characters).
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
