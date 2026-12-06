@@ -1,3 +1,26 @@
+/*
+===============================================================================
+Purpose:
+    Exposes aggregated sales revenue, paid order volume, sold package counts,
+    and batch status totals per producer grouped by calendar month, product
+    category, and batch status to power producer dashboards and sales reports.
+
+Author:
+    Tequio Backend Team
+
+Business Rules Applied:
+    - Derives the reporting period from Order.TransactionDate when orders exist
+      and falls back to Batch.PublicationDate for batches without orders so
+      zero-sale batches remain visible in producer metrics.
+    - Counts ConfirmedRevenue, PaidOrderCount, and SoldPackageCount exclusively
+      from orders with confirmed payment statuses (PAID, PAGADO, COMPLETED,
+      COMPLETADO, CONFIRMED, CONFIRMADO).
+    - Pre-aggregates OrderDetail quantities per OrderId before joining to
+      prevent fan-out duplication of Order.TotalPaid and preserves
+      COLLATE DATABASE_DEFAULT on status comparisons.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,11 +30,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- ==============================================================================
--- VIEW: dbo.VW_ProducerSalesMetrics
--- DESCRIPTION: Exposes aggregated sales and batch metrics per producer grouped
---              by period (year/month), product category, and batch status.
--- ==============================================================================
 CREATE OR ALTER VIEW dbo.VW_ProducerSalesMetrics
 AS
 WITH OrderPackageSummary AS (

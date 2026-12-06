@@ -1,3 +1,32 @@
+/*
+===============================================================================
+Purpose:
+    Retrieves filtered sales order history isolated by producer (or globally
+    for administrators) formatted with standardized order folios and full
+    participant names to feed PDF sales report generation.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @startDate  : Optional inclusive UTC start date filter on TransactionDate.
+    @endDate    : Optional inclusive UTC end date filter on TransactionDate.
+    @producerId : Optional producer identifier required when @isAdmin = 0.
+    @isAdmin    : Flag granting global visibility across all producers when set
+                  to 1 (defaults to 0).
+
+Business Rules Applied:
+    - Uses READ UNCOMMITTED isolation so report generation does not contend
+      with active checkout transactions.
+    - Rejects inverted date ranges (error 50702) and requires a positive
+      @producerId for non-admin callers (error 50701) to prevent cross-producer
+      data leakage.
+    - Formats order folios (ORD-000000) and participant full names using
+      COLLATE DATABASE_DEFAULT, orders rows by TransactionDate descending, and
+      uses OPTION (RECOMPILE) for optional date/scope filters.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,11 +36,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- ==============================================================================
--- PROCEDURE: dbo.USP_GetSalesReport
--- DESCRIPTION: Returns filtered sales history isolated by producer (or global
---              for administrators) ready for PDF report generation.
--- ==============================================================================
 CREATE OR ALTER PROCEDURE dbo.USP_GetSalesReport
     @startDate DATETIME = NULL,
     @endDate DATETIME = NULL,

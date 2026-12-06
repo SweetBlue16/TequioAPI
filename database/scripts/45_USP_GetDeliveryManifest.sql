@@ -1,3 +1,29 @@
+/*
+===============================================================================
+Purpose:
+    Validates batch existence and caller authorization, then returns the
+    ordered delivery manifest rows from dbo.VW_BatchDeliveryManifest ready for
+    operational Excel report export.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @batchId    : Unique identifier of the batch whose manifest is requested.
+    @producerId : Optional producer identifier required when @isAdmin = 0.
+    @isAdmin    : Flag indicating whether the caller has administrative access
+                  to bypass producer ownership checks (defaults to 0).
+
+Business Rules Applied:
+    - Uses READ UNCOMMITTED isolation for non-blocking operational reporting.
+    - Validates positive @batchId (50704), requires a valid @producerId for
+      non-admin callers (50705), verifies that the batch exists (50706), and
+      enforces batch ownership by @producerId unless @isAdmin = 1 (50707).
+    - Orders manifest lines by BuyerFullName, OrderId, and PackageName
+      ascending to facilitate physical pickup verification at delivery points.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,11 +33,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- ==============================================================================
--- PROCEDURE: dbo.USP_GetDeliveryManifest
--- DESCRIPTION: Validates batch existence and ownership (unless admin) and
---              returns ordered delivery manifest rows ready for Excel export.
--- ==============================================================================
 CREATE OR ALTER PROCEDURE dbo.USP_GetDeliveryManifest
     @batchId INT,
     @producerId INT = NULL,

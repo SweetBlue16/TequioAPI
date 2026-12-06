@@ -1,3 +1,34 @@
+/*
+===============================================================================
+Purpose:
+    Retrieves platform-wide KPIs, monthly/category metric breakdowns from
+    dbo.VW_AdminGlobalMetrics, and user counts grouped by role across three
+    result sets to power the Administrator Dashboard.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @startDate  : Optional inclusive UTC start date filter for orders and batch
+                  publications.
+    @endDate    : Optional inclusive UTC end date filter for orders and batch
+                  publications.
+    @categoryId : Optional category filter matching either a direct category or
+                  a parent category.
+
+Business Rules Applied:
+    - Uses READ UNCOMMITTED isolation to avoid blocking transactional traffic
+      during platform-wide aggregations.
+    - Rejects inverted date ranges (error 50702) and non-positive category
+      identifiers (error 50703).
+    - Computes ConfirmedTransactionVolume and SoldPackageCount strictly from
+      confirmed paid orders while breaking down pending, failed/cancelled, and
+      delivered order counts alongside verified user counts per role.
+    - Preserves COLLATE DATABASE_DEFAULT on status comparisons and uses
+      OPTION (RECOMPILE) for optional filter plans.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -7,11 +38,6 @@ SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- ==============================================================================
--- PROCEDURE: dbo.USP_GetAdminDashboard
--- DESCRIPTION: Returns global platform KPIs, period/category breakdowns, and
---              active user counts by role for the Administrator dashboard.
--- ==============================================================================
 CREATE OR ALTER PROCEDURE dbo.USP_GetAdminDashboard
     @startDate DATETIME = NULL,
     @endDate DATETIME = NULL,

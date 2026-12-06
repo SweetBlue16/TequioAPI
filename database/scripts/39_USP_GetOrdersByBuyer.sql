@@ -1,3 +1,25 @@
+/*
+===============================================================================
+Purpose:
+    Retrieves a buyer's complete order history across two result sets:
+    1) order headers enriched with batch, base product, producer name, and
+    delivery point address; 2) package line items with computed subtotals.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @buyerId : Unique identifier of the buyer requesting their order history.
+
+Business Rules Applied:
+    - Rejects null or non-positive @buyerId values with error 50315.
+    - Applies COLLATE DATABASE_DEFAULT across string concatenations to avoid
+      collation conflicts between dbo.DeliveryPoint.City and database defaults.
+    - Orders headers by TransactionDate descending (with Id descending as
+      tie-breaker) and line items grouped by OrderId descending, Id ascending.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;

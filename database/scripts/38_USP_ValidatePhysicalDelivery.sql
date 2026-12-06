@@ -1,3 +1,29 @@
+/*
+===============================================================================
+Purpose:
+    Validates a buyer's physical pickup code on behalf of the owning producer,
+    recording an immutable audit entry in dbo.DeliveryValidation and marking
+    the order as Delivered in a single atomic transaction.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @deliveryCode : Pickup code presented by the buyer (trimmed and uppercased).
+    @producerId   : Unique identifier of the authenticated producer validating
+                    the handover.
+
+Business Rules Applied:
+    - Locks dbo.[Order], dbo.Batch, and dbo.DeliveryValidation with UPDLOCK,
+      HOLDLOCK to guarantee single-use code redemption under concurrency.
+    - Verifies code existence (50311), batch ownership by @producerId (50312),
+      no prior delivery validation (50313), and confirmed payment status
+      (PAID, PAGADO, COMPLETED, COMPLETADO, CONFIRMED, CONFIRMADO) (50314).
+    - Supports nested transactions via savepoint SaveValidateDelivery
+      (20 characters).
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;

@@ -1,3 +1,28 @@
+/*
+===============================================================================
+Purpose:
+    Initializes the TequioDB database from scratch, creating the core schema
+    tables (roles, users, verification codes, product catalog, delivery points,
+    batches, packages, and orders) and seeding initial roles and hierarchical
+    product categories.
+
+Author:
+    Tequio Backend Team
+
+Business Rules Applied:
+    - Intended strictly for first-time database provisioning; must not be
+      re-executed against an already initialized database.
+    - Switches the active session context to TequioDB so subsequent numbered
+      scripts execute against the target database.
+    - Seeds dbo.[Role] in fixed identity order (1 = Comprador, 2 = Productor,
+      3 = Administrador, 4 = Administrador maestro), which is relied upon by
+      stored procedures and authorization rules across the platform.
+    - Enforces unique user emails, default unverified state (IsVerified = 0),
+      default 3 OTP attempts (RemainingAttempts = 3), and hierarchical
+      self-referencing product categories via ParentCategoryId.
+===============================================================================
+*/
+
 -- ==============================================================================
 -- DATABASE CREATION
 -- ==============================================================================
@@ -5,7 +30,7 @@
 IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = 'TequioDB')
 BEGIN
     CREATE DATABASE TequioDB;
-END
+END;
 GO
 
 USE TequioDB;
@@ -16,12 +41,12 @@ GO
 -- ==============================================================================
 
 CREATE TABLE [Role] (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     Name NVARCHAR(50) NOT NULL
 );
 
 CREATE TABLE [User] (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     RoleId INT NOT NULL,
     Email NVARCHAR(150) NOT NULL UNIQUE,
     PasswordHash NVARCHAR(255) NOT NULL,
@@ -39,7 +64,7 @@ CREATE TABLE [User] (
 );
 
 CREATE TABLE VerificationCode (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     UserId INT NOT NULL,
     Code NVARCHAR(10) NOT NULL,
     Type NVARCHAR(50) NOT NULL,
@@ -50,14 +75,14 @@ CREATE TABLE VerificationCode (
 );
 
 CREATE TABLE ProductCategory (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     ParentCategoryId INT NULL,
     Name NVARCHAR(100) NOT NULL,
     CONSTRAINT FK_ProductCategory_ProductCategory FOREIGN KEY (ParentCategoryId) REFERENCES ProductCategory(Id)
 );
 
 CREATE TABLE BaseProduct (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     ProducerId INT NOT NULL,
     CategoryId INT NOT NULL,
     Name NVARCHAR(150) NOT NULL,
@@ -70,7 +95,7 @@ CREATE TABLE BaseProduct (
 );
 
 CREATE TABLE DeliveryPoint (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     Name NVARCHAR(150) NOT NULL,
     Street NVARCHAR(150) NOT NULL,
     Number NVARCHAR(50) NOT NULL,
@@ -85,7 +110,7 @@ CREATE TABLE DeliveryPoint (
 );
 
 CREATE TABLE Batch (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     BaseProductId INT NOT NULL,
     ProducerId INT NOT NULL,
     DeliveryPointId INT NOT NULL,
@@ -101,7 +126,7 @@ CREATE TABLE Batch (
 );
 
 CREATE TABLE Package (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     BatchId INT NOT NULL,
     PackageName NVARCHAR(150) NOT NULL,
     Content NVARCHAR(MAX) NOT NULL,
@@ -111,7 +136,7 @@ CREATE TABLE Package (
 );
 
 CREATE TABLE [Order] (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     BuyerId INT NOT NULL,
     BatchId INT NOT NULL,
     TransactionDate DATETIME NOT NULL DEFAULT GETDATE(),
@@ -126,7 +151,7 @@ CREATE TABLE [Order] (
 );
 
 CREATE TABLE OrderDetail (
-    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Id INT IDENTITY(1, 1) PRIMARY KEY,
     OrderId INT NOT NULL,
     PackageId INT NOT NULL,
     Quantity INT NOT NULL,
@@ -136,68 +161,68 @@ CREATE TABLE OrderDetail (
 );
 
 -- ==============================================================================
--- DML SCRIPT: Seed Data (Roles y Categorías)
+-- DML SCRIPT: Seed Data (Roles and Product Categories)
 -- ==============================================================================
 
-INSERT INTO [Role] (Name) VALUES 
-    ('Comprador'), 
-    ('Productor'), 
-    ('Administrador'), 
+INSERT INTO [Role] (Name) VALUES
+    ('Comprador'),
+    ('Productor'),
+    ('Administrador'),
     ('Administrador maestro');
 
-DECLARE @CurrentParentId INT;
+DECLARE @currentParentId INT;
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Alimentos Frescos y Agroecológicos');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Frutas y Cítricos'),
-    (@CurrentParentId, 'Hortalizas y Verduras'),
-    (@CurrentParentId, 'Hongos y Setas');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Frutas y Cítricos'),
+    (@currentParentId, 'Hortalizas y Verduras'),
+    (@currentParentId, 'Hongos y Setas');
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Café y Derivados');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Café en grano'),
-    (@CurrentParentId, 'Café molido'),
-    (@CurrentParentId, 'Licores y cremas de café');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Café en grano'),
+    (@currentParentId, 'Café molido'),
+    (@currentParentId, 'Licores y cremas de café');
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Lácteos y Embutidos');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Quesos'),
-    (@CurrentParentId, 'Embutidos y carnes ahumadas');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Quesos'),
+    (@currentParentId, 'Embutidos y carnes ahumadas');
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Conservas, Salsas y Endulzantes');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Salsas y chiles secos'),
-    (@CurrentParentId, 'Miel y derivados'),
-    (@CurrentParentId, 'Dulces típicos y mermeladas');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Salsas y chiles secos'),
+    (@currentParentId, 'Miel y derivados'),
+    (@currentParentId, 'Dulces típicos y mermeladas');
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Abarrotes y Granos');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Frijol, arroz y semillas'),
-    (@CurrentParentId, 'Piloncillo y especias'),
-    (@CurrentParentId, 'Panadería tradicional');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Frijol, arroz y semillas'),
+    (@currentParentId, 'Piloncillo y especias'),
+    (@currentParentId, 'Panadería tradicional');
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Artesanías y Manufactura Local');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Alfarería y cerámica'),
-    (@CurrentParentId, 'Talabartería y cuero'),
-    (@CurrentParentId, 'Textiles y ropa'),
-    (@CurrentParentId, 'Juguetes tradicionales');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Alfarería y cerámica'),
+    (@currentParentId, 'Talabartería y cuero'),
+    (@currentParentId, 'Textiles y ropa'),
+    (@currentParentId, 'Juguetes tradicionales');
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Viveros y Floricultura');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Plantas de ornato'),
-    (@CurrentParentId, 'Árboles frutales y maderables'),
-    (@CurrentParentId, 'Tierra y abonos orgánicos');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Plantas de ornato'),
+    (@currentParentId, 'Árboles frutales y maderables'),
+    (@currentParentId, 'Tierra y abonos orgánicos');
 
 INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES (NULL, 'Cuidado Personal y Herbolaria');
-SET @CurrentParentId = SCOPE_IDENTITY();
-INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES 
-    (@CurrentParentId, 'Jabones artesanales'),
-    (@CurrentParentId, 'Extractos y aceites esenciales');
+SET @currentParentId = SCOPE_IDENTITY();
+INSERT INTO ProductCategory (ParentCategoryId, Name) VALUES
+    (@currentParentId, 'Jabones artesanales'),
+    (@currentParentId, 'Extractos y aceites esenciales');

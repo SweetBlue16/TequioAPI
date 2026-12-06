@@ -1,3 +1,26 @@
+/*
+===============================================================================
+Purpose:
+    Applies data integrity check constraints, performance indexes, and
+    normalized package name uniqueness across dbo.Batch, dbo.Package, and
+    dbo.[Order] to support collective-buying batch operations.
+
+Author:
+    Tequio Backend Team
+
+Business Rules Applied:
+    - Enforces positive minimum goals on batches (CK_Batch_MinimumGoal_Positive),
+      positive package prices (CK_Package_Price_Positive), and non-negative
+      package stock (CK_Package_AvailableQuantity_NonNegative).
+    - Guarantees unique package names per batch regardless of case or accents
+      using the persisted computed column NormalizedPackageName
+      (COLLATE Latin1_General_100_CI_AI) and UX_Package_BatchId_NormalizedPackageName.
+    - Adds covering and lookup indexes (IX_Batch_Status_Deadline,
+      IX_Package_BatchId, IX_Order_BatchId_PaymentStatus) to optimize active
+      batch catalog queries and closing evaluations.
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;

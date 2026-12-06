@@ -1,3 +1,40 @@
+/*
+===============================================================================
+Purpose:
+    Atomically creates a pending purchase order, its line items, and its
+    initial payment record while reserving package inventory and generating a
+    unique physical delivery code, returning OrderId, TotalPaid, and
+    DeliveryCode.
+
+Author:
+    Tequio Backend Team
+
+Parameters:
+    @buyerId          : Unique identifier of the buyer placing the order.
+    @batchId          : Unique identifier of the active batch being purchased.
+    @packages         : Table-valued parameter (dbo.OrderPackageItemType) with
+                        requested PackageId and Quantity pairs.
+    @paymentReference : Optional external payment intent reference (e.g.,
+                        Stripe PaymentIntentId).
+
+Business Rules Applied:
+    - Aggregates duplicate PackageId entries from @packages and validates that
+      all identifiers and quantities are strictly positive (error 50301).
+    - Acquires pessimistic locks (HOLDLOCK on dbo.[User]; UPDLOCK, HOLDLOCK on
+      dbo.Batch and dbo.Package ordered by Package.Id ASC to prevent deadlocks)
+      to verify buyer existence (50302), active non-expired batch with active
+      base product and delivery point (50303), package ownership (50304), and
+      sufficient inventory (50305).
+    - Deducts AvailableQuantity immediately and computes TotalPaid from locked
+      database prices rather than client-supplied values.
+    - Generates a collision-free delivery code (TQ- + 12 hex characters via
+      CRYPT_GEN_RANDOM) checked against both dbo.[Order] and
+      dbo.DeliveryValidation under UPDLOCK, HOLDLOCK.
+    - Supports nested transactions via savepoint USP_CreateOrderAtomic_Save
+      (26 characters).
+===============================================================================
+*/
+
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
