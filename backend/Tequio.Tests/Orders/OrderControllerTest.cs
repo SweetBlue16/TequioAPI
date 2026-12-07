@@ -27,6 +27,7 @@ namespace Tequio.Tests.Orders
         {
             _orderServiceMock = new Mock<IOrderService>();
             _loggerMock = new Mock<ILogger<OrderController>>();
+            _loggerMock.Setup(log => log.IsEnabled(LogLevel.Information)).Returns(true);
             _controller = new OrderController(_orderServiceMock.Object, _loggerMock.Object);
         }
 

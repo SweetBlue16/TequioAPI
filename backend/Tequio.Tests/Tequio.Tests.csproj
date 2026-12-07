@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.AspNetCore.OpenApi.Generated</InterceptorsNamespaces>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -32,9 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\database\scripts\*.sql" Link="Scripts\StoredProcedures\%(Filename)%(Extension)">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
+    <EmbeddedResource Include="..\..\database\scripts\*.sql" LogicalName="Schema.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

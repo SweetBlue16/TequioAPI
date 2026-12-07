@@ -12,7 +12,7 @@ namespace Tequio.Infrastructure.Services
     /// </summary>
     public class CloudinaryStorageService : IStorageService
     {
-        private readonly Cloudinary _cloudinary;
+        private readonly ICloudinaryUploadApi _cloudinary;
         private readonly ILogger<CloudinaryStorageService> _logger;
 
         /// <summary>
@@ -33,8 +33,16 @@ namespace Tequio.Infrastructure.Services
                 configuration["Cloudinary:ApiSecret"]
             );
 
-            _cloudinary = new Cloudinary(account);
-            _cloudinary.Api.Secure = true;
+            var client = new Cloudinary(account);
+            client.Api.Secure = true;
+            _cloudinary = client;
+        }
+
+        /// <summary>Uses the supplied upload transport with the profile storage policy.</summary>
+        public CloudinaryStorageService(ICloudinaryUploadApi client, ILogger<CloudinaryStorageService> logger)
+        {
+            _cloudinary = client;
+            _logger = logger;
         }
 
         /// <inheritdoc />
@@ -58,16 +66,17 @@ namespace Tequio.Infrastructure.Services
 
             var uploadResult = await _cloudinary.UploadAsync(uploadParams);
 
-            if (uploadResult.Error != null)
+            if (uploadResult.Error != null || uploadResult.SecureUrl is not { IsAbsoluteUri: true } url
+                || url.Scheme != Uri.UriSchemeHttps)
             {
-                throw new InvalidOperationException(uploadResult.Error.Message);
+                throw new InvalidOperationException("No fue posible almacenar la imagen de forma segura.");
             }
 
             if (_logger.IsEnabled(LogLevel.Information))
             {
                 _logger.LogInformation("Archivo {FileName} almacenado exitosamente en Cloudinary. URL generada.", fileName);
             }
-            return uploadResult.SecureUrl.ToString();
+            return url.ToString();
         }
     }
 }

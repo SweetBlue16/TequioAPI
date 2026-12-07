@@ -231,7 +231,7 @@ namespace Tequio.Infrastructure.Services
                     worksheet.Cell(currentRow, 3).Value = row.BuyerEmail;
                     worksheet.Cell(currentRow, 4).Value = row.BuyerPhoneNumber ?? "Sin teléfono";
                     worksheet.Cell(currentRow, 5).Value =
-                        $"{row.PackageName} ({row.PackageContent:0.##} {row.MeasurementUnit})";
+                        $"{row.PackageName} ({row.PackageContent})";
                     worksheet.Cell(currentRow, 6).Value = row.Quantity;
                     worksheet.Cell(currentRow, 7).Value = row.UnitPrice;
                     worksheet.Cell(currentRow, 8).Value = row.LineSubtotal;

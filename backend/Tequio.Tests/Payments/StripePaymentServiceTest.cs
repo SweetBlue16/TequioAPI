@@ -29,6 +29,7 @@ namespace Tequio.Tests.Payments
         {
             _paymentIntentServiceMock = new Mock<PaymentIntentService>();
             _loggerMock = new Mock<ILogger<StripePaymentService>>();
+            _loggerMock.Setup(log => log.IsEnabled(LogLevel.Information)).Returns(true);
             _stripeOptions = Options.Create(new StripeSettings
             {
                 SecretKey = "sk_test_mock_key",
@@ -42,8 +43,26 @@ namespace Tequio.Tests.Payments
         }
 
         /// <summary>
-        /// Verifies that a valid amount is converted to cents and returns the expected client secret.
+        /// Verifies that unsettled intents never count as successful payments.
         /// </summary>
+        [Theory]
+        [InlineData("requires_action", "verificación")]
+        [InlineData("requires_payment_method", "otro método")]
+        [InlineData("processing", "proceso")]
+        [InlineData("canceled", "cancelado")]
+        [InlineData("unknown", "confirmado")]
+        public async Task TestConfirmWithUnsettledIntentShouldExplainStatusWithoutReportingSuccess(string status, string expected)
+        {
+            _paymentIntentServiceMock.Setup(service => service.GetAsync("pi_pending",
+                It.IsAny<PaymentIntentGetOptions?>(), It.IsAny<RequestOptions?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PaymentIntent { Id = "pi_pending", Status = status });
+
+            var result = await _service.ConfirmPaymentStatusAsync(" pi_pending ");
+
+            Assert.False(result.IsSucceeded);
+            Assert.Contains(expected, result.FailureMessage);
+        }
+
         [Fact]
         public async Task TestCreatePaymentIntentWithValidAmountShouldConvertToCentsAndReturnClientSecret()
         {
@@ -153,12 +172,15 @@ namespace Tequio.Tests.Payments
                 .ReturnsAsync(new PaymentIntent
                 {
                     Id = "pi_test_success",
+                    Metadata = new Dictionary<string, string> { ["orderId"] = "42", ["buyerId"] = "9" },
                     Status = "succeeded"
                 });
 
             PaymentConfirmationResultDto result = await _service.ConfirmPaymentStatusAsync("pi_test_success");
 
             Assert.Equal("pi_test_success", result.PaymentIntentId);
+            Assert.Equal("42", result.OrderId);
+            Assert.Equal("9", result.BuyerId);
             Assert.Equal("succeeded", result.Status);
             Assert.True(result.IsSucceeded);
             Assert.Null(result.FailureMessage);

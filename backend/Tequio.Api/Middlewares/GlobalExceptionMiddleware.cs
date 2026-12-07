@@ -65,7 +65,7 @@ namespace Tequio.Api.Middlewares
             {
                 await HandleExceptionAsync(context, HttpStatusCode.Conflict, ex.Message);
             }
-            catch (ProductOwnershipException ex)
+            catch (UnauthorizedAccessException ex) when (ex is ProductOwnershipException or DeliveryOwnershipException)
             {
                 await HandleExceptionAsync(context, HttpStatusCode.Forbidden, ex.Message);
             }

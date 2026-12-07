@@ -27,6 +27,33 @@ namespace Tequio.Tests.Batches
         }
 
         [Fact]
+        public async Task TestBatchRequestsWithInvalidBoundsShouldRejectBeforePersistence()
+        {
+            var request = BuildValidCreateRequest();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _batchService.CreateBatchAsync(0, request));
+            request.MinimumGoal = request.Packages.Sum(package => package.AvailableQuantity) + 1;
+            await Assert.ThrowsAsync<ArgumentException>(() => _batchService.CreateBatchAsync(7, request));
+            request.Packages.First().Price = 0;
+            await Assert.ThrowsAsync<ArgumentException>(() => _batchService.CreateBatchAsync(7, request));
+            await Assert.ThrowsAsync<ArgumentException>(() => _batchService.GetActiveBatchesAsync(new BatchQueryFilterDto { Page = 0 }));
+            await Assert.ThrowsAsync<ArgumentException>(() => _batchService.GetActiveBatchesAsync(new BatchQueryFilterDto { PageSize = 0 }));
+            await Assert.ThrowsAsync<ArgumentException>(() => _batchService.GetBatchByIdAsync(0));
+            await Assert.ThrowsAsync<ArgumentException>(() => _batchService.EvaluateBatchClosingAsync(0));
+            _batchRepositoryMock.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task TestEvaluateClosingWithNoTransitionShouldRemainActive()
+        {
+            var result = await _batchService.EvaluateBatchClosingAsync(8);
+
+            Assert.Equal(8, result.BatchId);
+            Assert.False(result.StatusChanged);
+            Assert.Equal("Active", result.NewStatus);
+            _batchRepositoryMock.Verify(repo => repo.EvaluateBatchClosingAsync(8, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task TestCreateBatchWithValidDataShouldReturnBatchId()
         {
             var request = BuildValidCreateRequest();
@@ -51,10 +78,27 @@ namespace Tequio.Tests.Batches
             ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
                 () => _batchService.CreateBatchAsync(7, request));
 
-            Assert.Contains("al menos un paquete", exception.Message);
+            Assert.Equal(ErrorMessages.AtLeastOneClosedPackage, exception.Message);
             _batchRepositoryMock.Verify(
                 repo => repo.CreateBatchAsync(It.IsAny<int>(), It.IsAny<CreateBatchRequestDto>(), It.IsAny<CancellationToken>()),
                 Times.Never);
+        }
+
+        [Fact]
+        public async Task TestCreateBatchWithInactiveDeliveryPointShouldPropagateRepositoryRejection()
+        {
+            var request = BuildValidCreateRequest();
+            var rejection = new ArgumentException(ErrorMessages.DeliveryPointInactiveOrNotFound);
+            _batchRepositoryMock
+                .Setup(repo => repo.CreateBatchAsync(7, request, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(rejection);
+
+            var error = await Assert.ThrowsAsync<ArgumentException>(
+                () => _batchService.CreateBatchAsync(7, request));
+
+            Assert.Same(rejection, error);
+            _batchRepositoryMock.Verify(repo => repo.CreateBatchAsync(7, request, It.IsAny<CancellationToken>()), Times.Once);
+            _batchRepositoryMock.VerifyNoOtherCalls();
         }
 
         [Fact]

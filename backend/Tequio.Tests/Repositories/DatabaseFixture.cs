@@ -38,16 +38,21 @@ public class DatabaseFixture : IAsyncLifetime
 
     private static async Task ExecuteSqlScriptsAsync(string masterConnectionString)
     {
-        var scriptsDirectory = Path.Combine(AppContext.BaseDirectory, "Scripts", "StoredProcedures");
-        var sqlFiles = Directory.GetFiles(scriptsDirectory, "*.sql")
-                                .OrderBy(f => f);
+        // Read the build's schema only. Incremental builds can retain renamed scripts in bin.
+        var assembly = typeof(DatabaseFixture).Assembly;
+        var sqlFiles = assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith("Schema.", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal).ToArray();
+        if (sqlFiles.Length == 0)
+            throw new InvalidOperationException("Missing SQL test schema.");
 
         await using var connection = new SqlConnection(masterConnectionString);
         await connection.OpenAsync();
 
         foreach (var file in sqlFiles)
         {
-            var script = await File.ReadAllTextAsync(file);
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(file)!);
+            var script = await reader.ReadToEndAsync();
             var batches = Regex.Split(
                 script,
                 @"^\s*GO\s*$",

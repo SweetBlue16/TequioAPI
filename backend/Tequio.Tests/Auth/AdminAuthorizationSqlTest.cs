@@ -63,7 +63,9 @@ public sealed class AdminAuthorizationSqlTest
                 "SELECT TOP(1) RemainingAttempts FROM dbo.VerificationCode WHERE UserId=@id ORDER BY Id DESC")));
         }
         Assert.False(await Verified(c, id));
-        Assert.Equal(50021, (await Assert.ThrowsAsync<SqlException>(() => Generate(c, id))).Number);
+        Assert.Equal(50022, (await Assert.ThrowsAsync<SqlException>(() => Generate(c, id))).Number);
+        Assert.Equal(1, Convert.ToInt32(await Execute(c, id,
+            "SELECT COUNT(*) FROM dbo.VerificationCode WHERE UserId=@id")));
         Assert.Equal(50003, (await Assert.ThrowsAsync<SqlException>(() => Validate(c, id))).Number);
     });
 
@@ -117,12 +119,17 @@ public sealed class AdminAuthorizationSqlTest
         await Generate(c, id);
         var error = await Assert.ThrowsAsync<SqlException>(() => Execute(c, id,
             "EXEC dbo.USP_ValidateVerificationCode @userId=@id,@code=N'123456',@type=N'AccountVerification'"));
-        Assert.Equal(50003, error.Number);
-        Assert.False(await Verified(c, id));
-        Assert.Equal(3, Convert.ToInt32(await Execute(c, id,
-            "SELECT RemainingAttempts FROM dbo.VerificationCode WHERE UserId=@id")));
-        Assert.Equal(50003, (await Assert.ThrowsAsync<SqlException>(() => Execute(c, id,
+        Assert.Equal(50023, error.Number);
+        Assert.Equal(50023, (await Assert.ThrowsAsync<SqlException>(() => Execute(c, id,
             "EXEC dbo.USP_GenerateVerificationCode @userId=@id,@code=N'123456',@type=N'AccountVerification'"))).Number);
+
+        Assert.False(await Verified(c, id));
+        Assert.Equal(0, Convert.ToInt32(await Execute(c, id,
+            "SELECT COUNT(*) FROM dbo.VerificationCode WHERE UserId=@id AND Type=N'AccountVerification'")));
+        Assert.Equal(3, Convert.ToInt32(await Execute(c, id,
+            "SELECT RemainingAttempts FROM dbo.VerificationCode WHERE UserId=@id AND Type=N'AdminAuthorization'")));
+        await Validate(c, id);
+        Assert.True(await Verified(c, id));
     });
 
     [DeliverySqlFact]

@@ -1,5 +1,8 @@
 ﻿namespace Tequio.Domain.Services
 {
+    /// <summary>The authenticated producer does not own the delivery.</summary>
+    public sealed class DeliveryOwnershipException(string message) : UnauthorizedAccessException(message);
+
     /// <summary>
     /// Exception thrown when an order or delivery operation violates a business state or stock rule.
     /// </summary>

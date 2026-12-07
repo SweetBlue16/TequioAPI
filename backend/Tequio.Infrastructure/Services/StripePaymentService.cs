@@ -155,6 +155,8 @@ namespace Tequio.Infrastructure.Services
                     PaymentIntentId = paymentIntent.Id,
                     Status = paymentIntent.Status,
                     IsSucceeded = isSucceeded,
+                    OrderId = paymentIntent.Metadata?.GetValueOrDefault("orderId"),
+                    BuyerId = paymentIntent.Metadata?.GetValueOrDefault("buyerId"),
                     FailureMessage = failureMessage
                 };
             }

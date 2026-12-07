@@ -37,6 +37,7 @@ namespace Tequio.Domain.Dtos
         /// Gets or sets the optional contact phone number (maximum 20 characters).
         /// </summary>
         [StringLength(20, ErrorMessage = "El número de teléfono no puede exceder los 20 caracteres.")]
+        [Phone(ErrorMessage = "Ingresa un número de teléfono válido.")]
         public string? PhoneNumber { get; set; }
 
         /// <summary>

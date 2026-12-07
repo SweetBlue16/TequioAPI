@@ -187,6 +187,29 @@ namespace Tequio.Tests.Email
             Assert.Throws<ArgumentNullException>(() => _templateProvider.CreateOrderReceiptEmail(null!));
         }
 
+        [Theory]
+        [InlineData(SecurityCodeEmailType.AccountVerification, "verification")]
+        [InlineData(SecurityCodeEmailType.AdminAuthorization, "authorization")]
+        [InlineData(SecurityCodeEmailType.TwoFactorAuthentication, "security")]
+        public void TestComposeWithEnglishPurposeShouldIdentifyChallengeWithoutExposingCodeInSubject(
+            SecurityCodeEmailType purpose, string expected)
+        {
+            var content = _templateProvider.CreateSecurityCodeEmail(CreateRequest(purpose, "en"));
+
+            Assert.Contains(expected, content.Subject);
+            Assert.DoesNotContain("123456", content.Subject);
+            Assert.Contains("123456", content.PlainTextBody);
+        }
+
+        [Theory]
+        [InlineData("en")]
+        [InlineData("es")]
+        public void TestComposeWithUnknownPurposeShouldRejectAmbiguousCode(string language)
+        {
+            var request = CreateRequest((SecurityCodeEmailType)99, language);
+            Assert.Throws<ArgumentOutOfRangeException>(() => _templateProvider.CreateSecurityCodeEmail(request));
+        }
+
         private static void AssertBrandDesignTokens(string htmlBody)
         {
             Assert.Contains($"src=\"cid:{EmailTemplateProvider.BrandLogoContentId}\"", htmlBody);

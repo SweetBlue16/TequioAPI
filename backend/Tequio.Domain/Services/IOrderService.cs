@@ -278,6 +278,15 @@ namespace Tequio.Domain.Services
                     confirmation.FailureMessage ?? ErrorMessages.OrderPaymentRejected);
             }
 
+            // A successful intent must belong to this reservation even before SQL
+            // has persisted the first payment reference.
+            if (confirmation.PaymentIntentId != paymentIntentId.Trim()
+                || confirmation.OrderId != orderId.ToString(CultureInfo.InvariantCulture)
+                || confirmation.BuyerId != buyerId.ToString(CultureInfo.InvariantCulture))
+            {
+                throw new OrderPaymentFailedException(ErrorMessages.OrderPaymentRejected);
+            }
+
             await _orderRepository.ConfirmOrderPaymentAsync(
                 orderId,
                 buyerId,

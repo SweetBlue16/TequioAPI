@@ -48,6 +48,87 @@ namespace Tequio.Tests.Orders
                 _loggerMock.Object);
         }
 
+        [Theory]
+        [InlineData("pi_other", "15", "2")]
+        [InlineData("pi_order", "14", "2")]
+        [InlineData("pi_order", "15", "3")]
+        [InlineData("pi_order", null, null)]
+        public async Task TestConfirmWithMismatchedIntentShouldNeverMarkOrderPaid(string id, string? order, string? buyer)
+        {
+            _stripePaymentServiceMock.Setup(service => service.ConfirmPaymentStatusAsync(
+                "pi_order", It.IsAny<CancellationToken>())).ReturnsAsync(new PaymentConfirmationResultDto
+                {
+                    IsSucceeded = true, PaymentIntentId = id, OrderId = order, BuyerId = buyer
+                });
+
+            await Assert.ThrowsAsync<OrderPaymentFailedException>(() =>
+                _service.ConfirmOrderPaymentAsync(2, 15, "pi_order"));
+
+            _orderRepositoryMock.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task TestCheckoutWithMissingBuyerEmailShouldPreserveOrderWithoutSendingReceipt()
+        {
+            var request = CreateSampleOrderRequest();
+            SetupSuccessfulOrderAndReceiptDependencies(10, request, CreateSampleAtomicResult(), CreateSamplePaymentIntentResult());
+            _userRepositoryMock.Setup(users => users.GetUserProfileAsync(10)).ReturnsAsync(new UserProfileDto { Email = " " });
+
+            var result = await _service.CreateOrderAsync(10, request);
+
+            Assert.Equal(99, result.OrderId);
+            _emailServiceMock.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task TestCheckoutWithUnavailableBatchMetadataShouldKeepPaidAmountInReceipt()
+        {
+            var request = CreateSampleOrderRequest();
+            SetupSuccessfulOrderAndReceiptDependencies(10, request, CreateSampleAtomicResult(), CreateSamplePaymentIntentResult());
+            _batchRepositoryMock.Setup(repo => repo.GetBatchByIdAsync(request.BatchId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((BatchDetailResponseDto?)null);
+
+            var result = await _service.CreateOrderAsync(10, request);
+
+            _emailServiceMock.Verify(mail => mail.SendOrderReceiptEmailAsync(It.Is<OrderReceiptEmailDto>(receipt =>
+                receipt.TotalAmount == result.TotalPaid && receipt.Packages.Single().Quantity == 2 &&
+                receipt.Packages.Single().PackageName == "Paquete #1"), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Theory]
+        [InlineData(typeof(System.Security.Authentication.AuthenticationException))]
+        [InlineData(typeof(System.Net.Sockets.SocketException))]
+        [InlineData(typeof(IOException))]
+        [InlineData(typeof(KeyNotFoundException))]
+        [InlineData(typeof(ArgumentException))]
+        public async Task TestCheckoutWithReceiptFailureShouldPreserveReservationAndRecordFailure(Type errorType)
+        {
+            var request = CreateSampleOrderRequest();
+            SetupSuccessfulOrderAndReceiptDependencies(10, request, CreateSampleAtomicResult(), CreateSamplePaymentIntentResult());
+            var failure = (Exception)Activator.CreateInstance(errorType)!;
+            _emailServiceMock.Setup(mail => mail.SendOrderReceiptEmailAsync(
+                It.IsAny<OrderReceiptEmailDto>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+
+            var result = await _service.CreateOrderAsync(10, request);
+
+            Assert.Equal(99, result.OrderId);
+            Assert.Contains(_loggerMock.Invocations, call => call.Arguments.Contains(failure));
+            _orderRepositoryMock.Verify(repo => repo.RevertOrderStockAsync(
+                It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task TestOrderOperationsWithMissingIdentityOrInputShouldRejectBeforeAccessingStorage()
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => _service.CreateOrderAsync(0, CreateSampleOrderRequest()));
+            await Assert.ThrowsAsync<ArgumentException>(() => _service.CreateOrderAsync(10, new CreateOrderRequestDto()));
+            await Assert.ThrowsAsync<ArgumentException>(() => _service.GetBuyerOrdersAsync(0));
+            await Assert.ThrowsAsync<ArgumentException>(() => _service.ValidatePhysicalDeliveryAsync(0, new ValidateDeliveryRequestDto()));
+            await Assert.ThrowsAsync<ArgumentException>(() => _service.ValidatePhysicalDeliveryAsync(3, new ValidateDeliveryRequestDto()));
+            _orderRepositoryMock.VerifyNoOtherCalls();
+            _stripePaymentServiceMock.VerifyNoOtherCalls();
+        }
+
         [Fact]
         public async Task TestCreateOrderAsyncWithValidRequestShouldReturnCreatedOrderResponse()
         {
@@ -151,14 +232,16 @@ namespace Tequio.Tests.Orders
                     LogLevel.Error,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>((state, _) =>
-                        string.Format("{0}", state).Contains("TQ-000099")),
+                        (Convert.ToString(state) ?? string.Empty).Contains("TQ-000099", StringComparison.Ordinal)),
                     smtpFailure,
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 Times.Once);
         }
 
-        [Fact]
-        public async Task TestCreateOrderAsyncWithInsufficientStockShouldThrowOrderConflictWithoutCallingStripe()
+        [Theory]
+        [InlineData(ErrorMessages.InsufficientOrderStock)]
+        [InlineData(ErrorMessages.OrderBatchNotAvailable)]
+        public async Task TestCreateOrderWithRejectedReservationShouldPropagateConflictWithoutPayment(string reason)
         {
             int buyerId = 10;
             var request = new CreateOrderRequestDto
@@ -172,12 +255,12 @@ namespace Tequio.Tests.Orders
 
             _orderRepositoryMock
                 .Setup(r => r.CreateOrderAtomicAsync(buyerId, request, It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new OrderConflictException(ErrorMessages.InsufficientOrderStock));
+                .ThrowsAsync(new OrderConflictException(reason));
 
             OrderConflictException exception = await Assert.ThrowsAsync<OrderConflictException>(
                 () => _service.CreateOrderAsync(buyerId, request));
 
-            Assert.Equal(ErrorMessages.InsufficientOrderStock, exception.Message);
+            Assert.Equal(reason, exception.Message);
 
             _stripePaymentServiceMock.Verify(
                 s => s.CreatePaymentIntentAsync(
@@ -243,6 +326,27 @@ namespace Tequio.Tests.Orders
                     It.IsAny<OrderReceiptEmailDto>(),
                     It.IsAny<CancellationToken>()),
                 Times.Never);
+        }
+
+        [Theory]
+        [InlineData("canceled", "test-secret")]
+        [InlineData("REJECTED", "test-secret")]
+        [InlineData("  ", "test-secret")]
+        [InlineData("requires_payment_method", "")]
+        public async Task TestCheckoutWithUnusablePaymentIntentShouldReleaseReservation(string status, string secret)
+        {
+            var request = CreateSampleOrderRequest();
+            var order = CreateSampleAtomicResult();
+            var payment = CreateSamplePaymentIntentResult();
+            payment.Status = status;
+            payment.ClientSecret = secret;
+            SetupSuccessfulOrderAndReceiptDependencies(10, request, order, payment);
+
+            await Assert.ThrowsAsync<OrderPaymentFailedException>(() => _service.CreateOrderAsync(10, request));
+
+            _orderRepositoryMock.Verify(repo => repo.RevertOrderStockAsync(
+                order.OrderId, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+            _emailServiceMock.VerifyNoOtherCalls();
         }
 
         [Fact]

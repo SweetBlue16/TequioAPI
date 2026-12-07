@@ -137,9 +137,9 @@
         public string PackageName { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets or sets the numeric content quantity included in each unit of the package.
+        /// Gets or sets the packaging description supplied by the producer.
         /// </summary>
-        public decimal PackageContent { get; set; }
+        public string PackageContent { get; set; } = string.Empty;
 
         /// <summary>
         /// Gets or sets the number of units of this package purchased in the order.

@@ -1,7 +1,9 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Tequio.Domain.Constants;
 using Tequio.Domain.Dtos;
+using Tequio.Domain.Services;
 using Tequio.Infrastructure.Models;
 using Tequio.Infrastructure.Repositories;
 using Xunit;
@@ -12,6 +14,46 @@ namespace Tequio.Tests.Repositories;
 public class BatchRepositoryTest(DatabaseFixture fixture)
 {
     #region CreateBatchAsync
+
+    [Theory]
+    [InlineData(3, "Confirmed")]
+    [InlineData(2, "Cancelled")]
+    public async Task TestCloseWithExpiredBatchShouldCountPaidPackagesOnly(int paid, string expected)
+    {
+        await using var context = fixture.CreateDbContext();
+        var (buyer, batch, package) = await SeedCheckoutAsync(context, -7, 4);
+        batch.MinimumGoal = 3;
+        await SeedOrderWithDetailAsync(new OrderWithDetailSeedArguments
+        {
+            Context = context, BuyerId = buyer.Id, BatchId = batch.Id,
+            PackageId = package.Id, Quantity = paid, UnitPrice = package.Price, PaymentStatus = "Paid"
+        });
+        await SeedOrderWithDetailAsync(new OrderWithDetailSeedArguments
+        {
+            Context = context, BuyerId = buyer.Id, BatchId = batch.Id,
+            PackageId = package.Id, Quantity = 1, UnitPrice = package.Price, PaymentStatus = "Pending"
+        });
+        var repository = CreateRepository(context);
+
+        var result = await repository.EvaluateBatchClosingAsync(batch.Id);
+        await context.Entry(batch).ReloadAsync();
+
+        Assert.Equal(expected, result!.NewStatus);
+        Assert.Equal(expected, batch.Status);
+        Assert.Null(await repository.EvaluateBatchClosingAsync(batch.Id));
+        Assert.Single(await context.Orders.Where(order => order.BatchId == batch.Id && order.PaymentStatus == "Paid").ToListAsync());
+    }
+
+    [Fact]
+    public async Task TestReadHistoryWithMissingBuyerShouldRejectUnscopedQuery()
+    {
+        await using var context = fixture.CreateDbContext();
+        var orders = new OrderRepository(context, NullLogger<OrderRepository>.Instance);
+
+        var failure = await Assert.ThrowsAsync<ArgumentException>(() => orders.GetOrdersByBuyerAsync(0));
+
+        Assert.Equal(Tequio.Domain.Constants.ErrorMessages.InvalidOrderData, failure.Message);
+    }
 
     [Fact]
     public async Task TestCreateBatchWithValidDataShouldInsertBatchAndPackagesAndReturnNewId()
@@ -186,19 +228,24 @@ public class BatchRepositoryTest(DatabaseFixture fixture)
             () => repository.CreateBatchAsync(otherProducer.Id, request));
     }
 
-    [Fact]
-    public async Task TestCreateBatchWhenDeliveryPointDoesNotExistShouldThrowArgumentException()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TestCreateBatchWithUnavailableDeliveryPointShouldRejectPublication(bool pointExists)
     {
         await using var context = fixture.CreateDbContext();
         var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
         var category = await SeedCategoryAsync(context);
         var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var point = await SeedDeliveryPointAsync(context);
+        point.IsActive = false;
+        await context.SaveChangesAsync();
         var repository = CreateRepository(context);
 
         var request = new CreateBatchRequestDto
         {
             BaseProductId = product.Id,
-            DeliveryPointId = 999999,
+            DeliveryPointId = pointExists ? point.Id : int.MaxValue,
             BatchName = "Lote Sin Punto",
             Description = "Descripción",
             MinimumGoal = 5,
@@ -215,14 +262,156 @@ public class BatchRepositoryTest(DatabaseFixture fixture)
             ]
         };
 
-        // Raises ;THROW 50203 -> SqlExceptionMapper.Map
-        await Assert.ThrowsAsync<ArgumentException>(
+        var error = await Assert.ThrowsAsync<ArgumentException>(
             () => repository.CreateBatchAsync(producer.Id, request));
+
+        Assert.Equal(ErrorMessages.DeliveryPointInactiveOrNotFound, error.Message);
+        Assert.False(await context.Batches.AnyAsync(batch => batch.BaseProductId == product.Id));
     }
 
     #endregion
 
     #region GetActiveBatchesAsync
+
+    [Theory]
+    [InlineData(-7, 4, ErrorMessages.OrderBatchNotAvailable)]
+    [InlineData(7, 0, ErrorMessages.InsufficientOrderStock)]
+    public async Task TestCreateOrderWithUnavailableBatchShouldRejectWithoutChangingStock(
+        int deadlineOffsetDays, int stock, string expectedError)
+    {
+        await using var context = fixture.CreateDbContext();
+        var (buyer, batch, package) = await SeedCheckoutAsync(context, deadlineOffsetDays, stock);
+        var repository = new OrderRepository(context, NullLogger<OrderRepository>.Instance);
+        var request = new CreateOrderRequestDto
+        {
+            BatchId = batch.Id,
+            Packages = [new() { PackageId = package.Id, Quantity = 1 }]
+        };
+
+        var error = await Assert.ThrowsAsync<OrderConflictException>(
+            () => repository.CreateOrderAtomicAsync(buyer.Id, request));
+
+        Assert.Equal(expectedError, error.Message);
+        await context.Entry(package).ReloadAsync();
+        Assert.Equal(stock, package.AvailableQuantity);
+        Assert.False(await context.Orders.AnyAsync(order => order.BatchId == batch.Id));
+        Assert.False(await context.OrderDetails.AnyAsync(detail => detail.PackageId == package.Id));
+    }
+
+    [Fact]
+    public async Task TestCreateOrderWithAvailableBatchShouldReserveSelectedQuantity()
+    {
+        await using var context = fixture.CreateDbContext();
+        var (buyer, batch, package) = await SeedCheckoutAsync(context, 7, 4);
+        var repository = new OrderRepository(context, NullLogger<OrderRepository>.Instance);
+        var request = new CreateOrderRequestDto
+        {
+            BatchId = batch.Id,
+            Packages = [new() { PackageId = package.Id, Quantity = 2 }]
+        };
+
+        var result = await repository.CreateOrderAtomicAsync(buyer.Id, request);
+
+        await context.Entry(package).ReloadAsync();
+        Assert.Equal(2, package.AvailableQuantity);
+        var detail = await context.OrderDetails.SingleAsync(row => row.OrderId == result.OrderId);
+        Assert.Equal(package.Id, detail.PackageId);
+        Assert.Equal(2, detail.Quantity);
+    }
+
+    [Fact]
+    public async Task TestGetBatchWithTwoPaidUnitsAndGoalOfThreeShouldReturnRoundedPercentage()
+    {
+        await using var context = fixture.CreateDbContext();
+        var (buyer, batch, package) = await SeedCheckoutAsync(context, 7, 4);
+        batch.MinimumGoal = 3;
+        await SeedOrderWithDetailAsync(new OrderWithDetailSeedArguments
+        {
+            Context = context, BuyerId = buyer.Id, BatchId = batch.Id,
+            PackageId = package.Id, Quantity = 2, UnitPrice = package.Price, PaymentStatus = "Paid"
+        });
+
+        var result = await CreateRepository(context).GetBatchByIdAsync(batch.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(66.67m, result.GoalPercentage);
+    }
+
+    [Fact]
+    public async Task TestRevertOrderWithFailedPaymentShouldRestoreStockOnlyOnce()
+    {
+        await using var context = fixture.CreateDbContext();
+        var (buyer, batch, package) = await SeedCheckoutAsync(context, 7, 4);
+        var orders = new OrderRepository(context, NullLogger<OrderRepository>.Instance);
+        var request = new CreateOrderRequestDto
+        {
+            BatchId = batch.Id,
+            Packages = [new() { PackageId = package.Id, Quantity = 2 }]
+        };
+        var receipt = await orders.CreateOrderAtomicAsync(buyer.Id, request);
+
+        await orders.RevertOrderStockAsync(receipt.OrderId, "Pago rechazado");
+        await Assert.ThrowsAsync<OrderConflictException>(() => orders.RevertOrderStockAsync(receipt.OrderId, null));
+
+        await context.Entry(package).ReloadAsync();
+        Assert.Equal(4, package.AvailableQuantity);
+        var history = await orders.GetOrdersByBuyerAsync(buyer.Id);
+        var order = Assert.Single(history);
+        Assert.Equal(receipt.OrderId, order.OrderId);
+        Assert.Equal("Failed", order.PaymentStatus);
+        Assert.Equal(2, Assert.Single(order.Details).Quantity);
+        Assert.Empty(await orders.GetOrdersByBuyerAsync(batch.ProducerId));
+    }
+
+    [Fact]
+    public async Task TestValidateDeliveryWithPaidOrderShouldAllowOnlyOwnerAndConsumeCodeOnce()
+    {
+        await using var context = fixture.CreateDbContext();
+        var (buyer, batch, package) = await SeedCheckoutAsync(context, 7, 4);
+        var otherProducer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var orders = new OrderRepository(context, NullLogger<OrderRepository>.Instance);
+        var receipt = await orders.CreateOrderAtomicAsync(buyer.Id, new CreateOrderRequestDto
+        {
+            BatchId = batch.Id,
+            Packages = [new() { PackageId = package.Id, Quantity = 1 }]
+        });
+        var order = await context.Orders.SingleAsync(row => row.Id == receipt.OrderId);
+        order.PaymentStatus = "Paid";
+        batch.Status = "Confirmed";
+        await context.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            () => orders.ValidatePhysicalDeliveryAsync("TQ-MISSING", batch.ProducerId));
+        await Assert.ThrowsAsync<DeliveryOwnershipException>(
+            () => orders.ValidatePhysicalDeliveryAsync(receipt.DeliveryCode, otherProducer.Id));
+        var delivery = await orders.ValidatePhysicalDeliveryAsync(receipt.DeliveryCode, batch.ProducerId);
+
+        Assert.Equal(receipt.OrderId, delivery.OrderId);
+        Assert.Equal(buyer.Id, delivery.BuyerId);
+        Assert.Equal("Delivered", delivery.DeliveryStatus);
+        await Assert.ThrowsAsync<OrderConflictException>(
+            () => orders.ValidatePhysicalDeliveryAsync(receipt.DeliveryCode, batch.ProducerId));
+        var history = Assert.Single(await orders.GetOrdersByBuyerAsync(buyer.Id));
+        Assert.NotNull(history.DeliveryValidationDate);
+        Assert.Equal("Delivered", history.DeliveryStatus);
+    }
+
+    internal static async Task<(User Buyer, Batch Batch, Package Package)> SeedCheckoutAsync(
+        TequioDbContext context, int deadlineOffsetDays, int stock)
+    {
+        var buyer = await SeedUserAsync(context, roleId: 1, isVerified: true);
+        var producer = await SeedUserAsync(context, roleId: 2, isVerified: true);
+        var category = await SeedCategoryAsync(context);
+        var product = await SeedBaseProductAsync(context, producer.Id, category.Id);
+        var point = await SeedDeliveryPointAsync(context);
+        var batch = await SeedBatchAsync(new BatchSeedArguments
+        {
+            Context = context, BaseProductId = product.Id, ProducerId = producer.Id,
+            DeliveryPointId = point.Id, Deadline = DateTime.UtcNow.AddDays(deadlineOffsetDays)
+        });
+        var package = await SeedPackageAsync(context, batch.Id, price: 10m, availableQuantity: stock);
+        return (buyer, batch, package);
+    }
 
     [Fact]
     public async Task TestGetActiveBatchesWithFiltersAndPopulatedFieldsShouldReturnMatchingBatchSummary()
@@ -1219,7 +1408,7 @@ public class BatchRepositoryTest(DatabaseFixture fixture)
         return new TequioDbContext(options);
     }
 
-    private static async Task<User> SeedUserAsync(
+    internal static async Task<User> SeedUserAsync(
         TequioDbContext context,
         int roleId,
         bool isVerified,

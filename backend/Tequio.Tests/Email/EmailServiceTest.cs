@@ -1,7 +1,7 @@
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
 using Moq;
@@ -231,7 +231,7 @@ public sealed class EmailServiceTest
             options,
             new EmailTemplateProvider(),
             smtpClientFactory,
-            NullLogger<EmailService>.Instance);
+            Mock.Of<ILogger<EmailService>>(log => log.IsEnabled(LogLevel.Information)));
     }
 
     private static Mock<ISmtpClient> CreateSuccessfulSmtpClient(Action<MimeMessage> captureMessage)
@@ -265,6 +265,68 @@ public sealed class EmailServiceTest
             .Returns(Task.CompletedTask);
 
         return smtpClient;
+    }
+
+    [Theory]
+    [InlineData("folio")]
+    [InlineData("code")]
+    [InlineData("items")]
+    [InlineData("total")]
+    public async Task TestSendReceiptWithIncompleteOrderShouldRejectBeforeConnecting(string missing)
+    {
+        var client = new Mock<ISmtpClient>(MockBehavior.Strict);
+        var service = CreateService(client.Object);
+        var receipt = CreateReceiptRequest();
+        switch (missing)
+        {
+            case "folio": receipt.OrderFolio = " "; break;
+            case "code": receipt.DeliveryCode = ""; break;
+            case "items": receipt.Packages.Clear(); break;
+            case "total": receipt.TotalAmount = 0; break;
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SendOrderReceiptEmailAsync(receipt, CancellationToken.None));
+        client.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData((SecurityCodeEmailType)99, 15)]
+    [InlineData(SecurityCodeEmailType.AccountVerification, 0)]
+    public async Task TestSendCodeWithInvalidPurposeOrDurationShouldRejectBeforeConnecting(SecurityCodeEmailType type, int minutes)
+    {
+        var client = new Mock<ISmtpClient>(MockBehavior.Strict);
+        var request = new SecurityCodeEmailRequest
+        {
+            RecipientEmail = "ana@example.test", VerificationCode = "123456", Type = type, ExpirationMinutes = minutes
+        };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => CreateService(client.Object).SendSecurityCodeAsync(request, CancellationToken.None));
+        client.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("auth")]
+    [InlineData("tls")]
+    [InlineData("command")]
+    [InlineData("io")]
+    public async Task TestSendCodeWithTransportFailureShouldHideProviderDetails(string kind)
+    {
+        Exception failure = kind switch
+        {
+            "auth" => new MailKit.Security.AuthenticationException("internal"),
+            "tls" => new System.Security.Authentication.AuthenticationException("internal"),
+            "command" => new SmtpCommandException(SmtpErrorCode.UnexpectedStatusCode, SmtpStatusCode.ServiceNotAvailable, "internal"),
+            _ => new IOException("internal")
+        };
+        var client = new Mock<ISmtpClient>();
+        client.Setup(smtp => smtp.ConnectAsync(It.IsAny<string>(), It.IsAny<int>(),
+            It.IsAny<SecureSocketOptions>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+
+        var error = await Assert.ThrowsAsync<EmailDeliveryException>(() =>
+            CreateService(client.Object).SendSecurityCodeAsync(CreateRequest(), CancellationToken.None));
+
+        Assert.Same(failure, error.InnerException);
+        Assert.DoesNotContain("internal", error.Message);
     }
 
     private static SecurityCodeEmailRequest CreateRequest(string verificationCode = "123456")

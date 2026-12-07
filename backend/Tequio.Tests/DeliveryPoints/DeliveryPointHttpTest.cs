@@ -86,6 +86,24 @@ public sealed class DeliveryPointHttpTest
     }
 
     [Fact]
+    public async Task TestUpdateWithExistingPointShouldSaveAndReactivateSelectedPoint()
+    {
+        await using var factory = new Factory();
+        using var client = factory.Client();
+        var updated = DeliveryPointServiceTest.Valid();
+        factory.Repository.Setup(r => r.SaveAsync(6, It.IsAny<SaveDeliveryPointDto>())).ReturnsAsync(6);
+        factory.Repository.Setup(r => r.SetStatusAsync(6, true)).Returns(Task.CompletedTask);
+
+        using var edit = await client.PutAsJsonAsync("/api/v1/delivery-points/6", updated);
+        using var activation = await client.PatchAsync("/api/v1/delivery-points/6/active", null);
+
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, activation.StatusCode);
+        factory.Repository.Verify(r => r.SaveAsync(6, It.IsAny<SaveDeliveryPointDto>()), Times.Once);
+        factory.Repository.Verify(r => r.SetStatusAsync(6, true), Times.Once);
+    }
+
+    [Fact]
     public async Task TestCreateWithAdministratorShouldReturnCreatedAndLocation()
     {
         await using var factory = new Factory();

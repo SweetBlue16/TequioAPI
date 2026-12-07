@@ -1,0 +1,76 @@
+{
+  "info": {
+    "name": "TEQUIO public batch contracts",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Public search only returns matching active batches",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/batches?search=Sierra%20QA"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Successful search', () => pm.response.to.have.status(200));",
+              "pm.test('Seeded result and no unrelated batches', () => {",
+              "  const items = pm.response.json().items;",
+              "  pm.expect(items.length).to.be.above(0);",
+              "  items.forEach(item => {",
+              "    pm.expect(item.batchName).to.include('Sierra QA');",
+              "    pm.expect(item.status).to.equal('Active');",
+              "    pm.expect(Date.parse(item.deadline + 'Z')).to.be.above(Date.now());",
+              "  });",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Search without matches",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/batches?search=AbsentQA329082"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Empty page', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const page = pm.response.json();",
+              "  pm.expect(page.totalCount).to.equal(0);",
+              "  pm.expect(page.items).to.deep.equal([]);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Private history requires authentication",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/orders/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Anonymous access denied', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

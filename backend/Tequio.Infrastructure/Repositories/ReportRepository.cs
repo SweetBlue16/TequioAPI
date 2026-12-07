@@ -172,7 +172,7 @@ namespace Tequio.Infrastructure.Repositories
                 OrderDetailId = reader.GetInt32(reader.GetOrdinal("OrderDetailId")),
                 PackageId = reader.GetInt32(reader.GetOrdinal("PackageId")),
                 PackageName = reader.GetString(reader.GetOrdinal("PackageName")),
-                PackageContent = reader.GetDecimal(reader.GetOrdinal("PackageContent")),
+                PackageContent = reader.GetString(reader.GetOrdinal("PackageContent")),
                 Quantity = reader.GetInt32(reader.GetOrdinal("Quantity")),
                 UnitPrice = reader.GetDecimal(reader.GetOrdinal("UnitPrice")),
                 LineSubtotal = reader.GetDecimal(reader.GetOrdinal("LineSubtotal")),

@@ -25,6 +25,7 @@ namespace Tequio.Tests.Batches
         {
             _batchServiceMock = new Mock<IBatchService>();
             var loggerMock = new Mock<ILogger<BatchController>>();
+            loggerMock.Setup(log => log.IsEnabled(LogLevel.Information)).Returns(true);
             _controller = new BatchController(_batchServiceMock.Object, loggerMock.Object);
 
             var claims = new List<Claim>

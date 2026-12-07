@@ -80,7 +80,7 @@ namespace Tequio.Infrastructure.Helpers
                 50309 => new OrderConflictException(ErrorMessages.OrderNotPendingForReversion),
                 50310 => new ArgumentException(ErrorMessages.InvalidDeliveryValidationData),
                 50311 => new KeyNotFoundException(ErrorMessages.DeliveryCodeNotFound),
-                50312 => new UnauthorizedAccessException(ErrorMessages.DeliveryProducerUnauthorized),
+                50312 => new DeliveryOwnershipException(ErrorMessages.DeliveryProducerUnauthorized),
                 50313 => new OrderConflictException(ErrorMessages.DeliveryCodeAlreadyUsed),
                 50314 => new OrderConflictException(ErrorMessages.OrderPaymentNotConfirmed),
                 50315 => new ArgumentException(ErrorMessages.InvalidOrderData),

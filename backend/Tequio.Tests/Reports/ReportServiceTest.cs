@@ -68,7 +68,7 @@ namespace Tequio.Tests.Reports
                     OrderDetailId = 501,
                     PackageId = 9,
                     PackageName = "Bolsa 1 kg",
-                    PackageContent = 1m,
+                    PackageContent = "1 kg",
                     Quantity = 2,
                     UnitPrice = 180.00m,
                     LineSubtotal = 360.00m,

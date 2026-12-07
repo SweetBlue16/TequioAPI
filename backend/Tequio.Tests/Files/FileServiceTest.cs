@@ -112,5 +112,9 @@ public sealed class FileServiceTest
         return bytes;
     }
 
-    private FileService CreateService() => new(_storage.Object, _logger.Object);
+    private FileService CreateService()
+    {
+        _logger.Setup(log => log.IsEnabled(LogLevel.Information)).Returns(true);
+        return new FileService(_storage.Object, _logger.Object);
+    }
 }

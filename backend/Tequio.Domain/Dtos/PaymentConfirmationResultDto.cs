@@ -10,6 +10,12 @@
         /// </summary>
         public string PaymentIntentId { get; set; } = string.Empty;
 
+        /// <summary>Order reference assigned by the server when creating the intent.</summary>
+        public string? OrderId { get; set; }
+
+        /// <summary>Buyer reference assigned by the server when creating the intent.</summary>
+        public string? BuyerId { get; set; }
+
         /// <summary>
         /// Current status reported by Stripe for the payment intent.
         /// </summary>
