@@ -23,5 +23,8 @@ public enum SecurityCodeEmailType
     /// <summary>
     /// Completes a second authentication factor.
     /// </summary>
-    TwoFactorAuthentication
+    TwoFactorAuthentication,
+
+    /// <summary>Second factor bound to a master administrator password challenge.</summary>
+    MasterLogin
 }

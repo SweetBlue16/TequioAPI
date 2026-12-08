@@ -27,11 +27,16 @@ public sealed class VerificationCodeRepository : IVerificationCodeRepository
     }
 
     /// <inheritdoc />
-    public async Task SaveAsync(
-        int userId,
-        string verificationCode,
-        SecurityCodeEmailType type,
-        CancellationToken cancellationToken = default)
+    public Task SaveAsync(int userId, string verificationCode, SecurityCodeEmailType type,
+        CancellationToken cancellationToken = default) =>
+        SaveCodeAsync(userId, verificationCode, type, null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task SaveMasterChallengeAsync(int userId, string code, Guid challengeId, CancellationToken cancellationToken) =>
+        SaveCodeAsync(userId, code, SecurityCodeEmailType.MasterLogin, challengeId, cancellationToken);
+
+    private async Task SaveCodeAsync(int userId, string verificationCode, SecurityCodeEmailType type,
+        Guid? challengeId, CancellationToken cancellationToken)
     {
         try
         {
@@ -44,6 +49,10 @@ public sealed class VerificationCodeRepository : IVerificationCodeRepository
                     command.Parameters.Add(new SqlParameter("@userId", userId));
                     command.Parameters.Add(new SqlParameter("@code", verificationCode));
                     command.Parameters.Add(new SqlParameter("@type", type.ToString()));
+                    if (challengeId.HasValue)
+                    {
+                        command.Parameters.Add(new SqlParameter("@challengeId", challengeId.Value));
+                    }
 
                     await command.ExecuteNonQueryAsync(cancellationToken);
                 },
@@ -56,11 +65,16 @@ public sealed class VerificationCodeRepository : IVerificationCodeRepository
     }
 
     /// <inheritdoc />
-    public async Task ValidateAsync(
-        int userId,
-        string verificationCode,
-        SecurityCodeEmailType type,
-        CancellationToken cancellationToken = default)
+    public Task ValidateAsync(int userId, string verificationCode, SecurityCodeEmailType type,
+        CancellationToken cancellationToken = default) =>
+        ValidateCodeAsync(userId, verificationCode, type, null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task ValidateMasterChallengeAsync(int userId, string code, Guid challengeId, CancellationToken cancellationToken) =>
+        ValidateCodeAsync(userId, code, SecurityCodeEmailType.MasterLogin, challengeId, cancellationToken);
+
+    private async Task ValidateCodeAsync(int userId, string verificationCode, SecurityCodeEmailType type,
+        Guid? challengeId, CancellationToken cancellationToken)
     {
         try
         {
@@ -73,6 +87,10 @@ public sealed class VerificationCodeRepository : IVerificationCodeRepository
                     command.Parameters.Add(new SqlParameter("@userId", userId));
                     command.Parameters.Add(new SqlParameter("@code", verificationCode));
                     command.Parameters.Add(new SqlParameter("@type", type.ToString()));
+                    if (challengeId.HasValue)
+                    {
+                        command.Parameters.Add(new SqlParameter("@challengeId", challengeId.Value));
+                    }
 
                     return await command.ExecuteScalarAsync(cancellationToken);
                 },

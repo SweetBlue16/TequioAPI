@@ -99,6 +99,8 @@ public class AuthController : ControllerBase
     /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
     /// <returns>Confirmation message and the signed JWT token for subsequent authorized requests.</returns>
     [HttpPost("login")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -111,7 +113,15 @@ public class AuthController : ControllerBase
             _logger.LogInformation("Intento de inicio de sesión recibido para el correo: {Email}", request.Email);
         }
 
-        string token = await _authService.AuthenticateUserAsync(request, cancellationToken);
+        string token;
+        try
+        {
+            token = await _authService.AuthenticateUserAsync(request, cancellationToken);
+        }
+        catch (MasterLoginChallengeException challenge)
+        {
+            return Accepted(new { challengeId = challenge.ChallengeId, mensaje = challenge.Message });
+        }
 
         return Ok(new
         {
@@ -136,6 +146,7 @@ public class AuthController : ControllerBase
     /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
     /// <returns>Confirmation message indicating that the account is now active.</returns>
     [HttpPost("verify")]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

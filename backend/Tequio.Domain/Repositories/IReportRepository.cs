@@ -1,4 +1,4 @@
-﻿using Tequio.Domain.Dtos;
+using Tequio.Domain.Dtos;
 
 namespace Tequio.Domain.Repositories
 {
@@ -7,6 +7,9 @@ namespace Tequio.Domain.Repositories
     /// </summary>
     public interface IReportRepository
     {
+        /// <summary>Retrieves a receipt for an eligible order owned by the authenticated buyer.</summary>
+        Task<BuyerReceiptData?> GetBuyerReceiptAsync(int orderId, int buyerId, CancellationToken cancellationToken);
+
         /// <summary>
         /// Retrieves delivery manifest rows for a specific batch via USP_GetDeliveryManifest.
         /// </summary>

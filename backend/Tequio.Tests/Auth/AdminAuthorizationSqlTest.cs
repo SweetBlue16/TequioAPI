@@ -58,7 +58,8 @@ public sealed class AdminAuthorizationSqlTest
         await Generate(c, id);
         for (int remaining = 2; remaining >= 0; remaining--)
         {
-            Assert.Equal(50005, (await Assert.ThrowsAsync<SqlException>(() => Validate(c, id, "000000"))).Number);
+            int expectedError = remaining == 0 ? 50026 : 50005;
+            Assert.Equal(expectedError, (await Assert.ThrowsAsync<SqlException>(() => Validate(c, id, "000000"))).Number);
             Assert.Equal(remaining, Convert.ToInt32(await Execute(c, id,
                 "SELECT TOP(1) RemainingAttempts FROM dbo.VerificationCode WHERE UserId=@id ORDER BY Id DESC")));
         }

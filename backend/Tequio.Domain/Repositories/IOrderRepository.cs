@@ -1,4 +1,4 @@
-﻿using Tequio.Domain.Dtos;
+using Tequio.Domain.Dtos;
 
 namespace Tequio.Domain.Repositories
 {
@@ -64,5 +64,7 @@ namespace Tequio.Domain.Repositories
             int buyerId,
             string paymentIntentId,
             CancellationToken cancellationToken = default); 
+        /// <summary>Releases a cancelled intent's reservation once, scoped to its buyer.</summary>
+        Task ReleaseCancelledIntentAsync(int orderId, int buyerId, CancellationToken cancellationToken);
     }
 }

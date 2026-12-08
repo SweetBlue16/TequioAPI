@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
+using ClosedXML.Excel;
+using Microsoft.Extensions.Logging;
 using Moq;
 using QuestPDF.Infrastructure;
 using System.Text;
@@ -100,6 +101,15 @@ namespace Tequio.Tests.Reports
             Assert.Equal("manifiesto-lote-15.xlsx", result.FileName);
             Assert.Equal((byte)'P', result.Content[0]);
             Assert.Equal((byte)'K', result.Content[1]);
+            using var workbook = new XLWorkbook(new MemoryStream(result.Content));
+            var sheet = Assert.Single(workbook.Worksheets);
+            var folio = Assert.Single(sheet.CellsUsed(), cell => cell.GetFormattedString() == "ORD-000101");
+            var row = sheet.Row(folio.Address.RowNumber);
+            Assert.Equal("Carlos Pérez", row.Cell(2).GetString());
+            Assert.Equal(2, row.Cell(6).GetValue<int>());
+            Assert.Equal(180.00m, row.Cell(7).GetValue<decimal>());
+            Assert.Equal(360.00m, row.Cell(8).GetValue<decimal>());
+
         }
 
         /// <summary>

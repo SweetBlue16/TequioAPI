@@ -54,7 +54,7 @@ namespace Tequio.Domain.Services
                 _ => "Buyer"
             };
 
-            var claims = new[]
+            var claims = new List<Claim>
             {
                 new Claim(JwtRegisteredClaimNames.Sub, userId),
                 new Claim(ClaimTypes.NameIdentifier, userId),
@@ -63,6 +63,11 @@ namespace Tequio.Domain.Services
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                 new Claim("admin_authorized", roleId == "3" ? "true" : "false")
             };
+
+            if (roleId == "4")
+            {
+                claims.Add(new Claim("master_2fa", "true"));
+            }
 
             var token = new JwtSecurityToken(
                 issuer: _configuration["Jwt:Issuer"],

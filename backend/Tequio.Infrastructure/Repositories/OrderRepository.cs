@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System.Data;
@@ -91,6 +91,20 @@ namespace Tequio.Infrastructure.Repositories
                     buyerId,
                     request.BatchId);
                 throw SqlExceptionMapper.Map(exception);
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task ReleaseCancelledIntentAsync(int orderId, int buyerId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"EXEC dbo.USP_ReleaseCancelledIntent @orderId={orderId}, @buyerId={buyerId}", cancellationToken);
+            }
+            catch (SqlException error)
+            {
+                throw SqlExceptionMapper.Map(error);
             }
         }
 
@@ -265,6 +279,7 @@ namespace Tequio.Infrastructure.Repositories
 
                 orders.Add(new BuyerOrderHistoryDto
                 {
+                    ReceiptAvailable = reader.GetBoolean(reader.GetOrdinal("ReceiptAvailable")),
                     OrderId = reader.GetInt32(reader.GetOrdinal("OrderId")),
                     BatchId = reader.GetInt32(reader.GetOrdinal("BatchId")),
                     BatchName = reader.GetString(reader.GetOrdinal("BatchName")),

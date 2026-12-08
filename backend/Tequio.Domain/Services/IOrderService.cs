@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -272,17 +272,25 @@ namespace Tequio.Domain.Services
                 paymentIntentId.Trim(),
                 cancellationToken);
 
+            bool matchesReservation = confirmation.PaymentIntentId == paymentIntentId.Trim()
+                && confirmation.OrderId == orderId.ToString(CultureInfo.InvariantCulture)
+                && confirmation.BuyerId == buyerId.ToString(CultureInfo.InvariantCulture);
             if (!confirmation.IsSucceeded)
             {
+                if (matchesReservation && (confirmation.Status == "canceled" ||
+                    (confirmation.HasCardDecline && await _stripePaymentService.CancelDeclinedIntentAsync(
+                        confirmation.PaymentIntentId, cancellationToken))))
+                {
+                    await _orderRepository.ReleaseCancelledIntentAsync(orderId, buyerId, cancellationToken);
+                    throw new ReservationReleasedException();
+                }
                 throw new OrderPaymentFailedException(
                     confirmation.FailureMessage ?? ErrorMessages.OrderPaymentRejected);
             }
 
             // A successful intent must belong to this reservation even before SQL
             // has persisted the first payment reference.
-            if (confirmation.PaymentIntentId != paymentIntentId.Trim()
-                || confirmation.OrderId != orderId.ToString(CultureInfo.InvariantCulture)
-                || confirmation.BuyerId != buyerId.ToString(CultureInfo.InvariantCulture))
+            if (!matchesReservation)
             {
                 throw new OrderPaymentFailedException(ErrorMessages.OrderPaymentRejected);
             }

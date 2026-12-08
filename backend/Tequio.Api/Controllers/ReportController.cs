@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tequio.Api.Extensions;
 using Tequio.Domain.Dtos;
@@ -25,6 +25,17 @@ namespace Tequio.Api.Controllers
         {
             _reportService = reportService;
             _logger = logger;
+        }
+
+        /// <summary>Downloads the authenticated buyer's receipt after campaign and payment confirmation.</summary>
+        [HttpGet("receipts/{orderId:int:min(1)}")]
+        [Authorize(Roles = "Buyer,Producer")]
+        [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> DownloadReceiptAsync(int orderId, CancellationToken cancellationToken)
+        {
+            var report = await _reportService.GenerateBuyerReceiptAsync(orderId, User.GetUserId(), cancellationToken);
+            return File(report.Content, report.ContentType, report.FileName);
         }
 
         /// <summary>

@@ -97,6 +97,26 @@ public class OrderLifecycleTest(DatabaseFixture fixture)
             $"SELECT COUNT(*) AS Value FROM dbo.Payment WHERE OrderId={second.OrderId} AND PaymentIntentId={intent}").SingleAsync());
         await db.Entry(secondPackage).ReloadAsync();
         Assert.Equal(3, secondPackage.AvailableQuantity);
+        const string declinedIntent = "pi_declined_fixture";
+        var decline = new PaymentConfirmationResultDto
+        {
+            OrderId = second.OrderId.ToString(CultureInfo.InvariantCulture),
+            BuyerId = buyer.Id.ToString(CultureInfo.InvariantCulture),
+            PaymentIntentId = declinedIntent, Status = "requires_payment_method", HasCardDecline = true
+        };
+        gateway.Setup(service => service.ConfirmPaymentStatusAsync(declinedIntent, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decline);
+        gateway.Setup(service => service.CancelDeclinedIntentAsync(declinedIntent, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var failedReference = new { paymentIntentId = declinedIntent };
+        Assert.Equal(HttpStatusCode.Gone, (await client.PatchAsJsonAsync(secondConfirm, failedReference)).StatusCode);
+        decline.Status = "canceled";
+        Assert.Equal(HttpStatusCode.Gone, (await client.PatchAsJsonAsync(secondConfirm, failedReference)).StatusCode);
+        await db.Entry(secondPackage).ReloadAsync();
+        Assert.Equal(4, secondPackage.AvailableQuantity);
+        Assert.Equal("Failed", (await db.Orders.AsNoTracking().SingleAsync(row => row.Id == second.OrderId)).PaymentStatus);
+        gateway.Verify(service => service.CancelDeclinedIntentAsync(declinedIntent, It.IsAny<CancellationToken>()), Times.Once);
+
         gateway.Verify(service => service.CreatePaymentIntentAsync(20m, "mxn",
             It.IsAny<IDictionary<string, string>?>(), It.IsAny<CancellationToken>()), Times.Once);
 
@@ -107,8 +127,28 @@ public class OrderLifecycleTest(DatabaseFixture fixture)
             $"SELECT COUNT(*) AS Value FROM dbo.Payment WHERE OrderId={receipt.OrderId} AND PaymentIntentId={intent}").SingleAsync());
         var progress = await client.GetFromJsonAsync<BatchDetailResponseDto>($"/api/v1/batches/{batch.Id}");
         Assert.Equal(100m, progress!.GoalPercentage);
+        string receiptPath = $"/api/v1/reports/receipts/{receipt.OrderId}";
+        SignIn(buyer.Id, "1");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(receiptPath)).StatusCode);
         batch.Status = "Confirmed";
         await db.SaveChangesAsync();
+
+        string secondReceipt = $"/api/v1/reports/receipts/{second.OrderId}";
+        secondBatch.Status = "Confirmed";
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(secondReceipt)).StatusCode);
+        batch.Status = "Cancelled";
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(receiptPath)).StatusCode);
+        batch.Status = "Confirmed";
+        await db.SaveChangesAsync();
+        using var purchasePdf = await client.GetAsync(receiptPath);
+        purchasePdf.EnsureSuccessStatusCode();
+        Assert.Equal("application/pdf", purchasePdf.Content.Headers.ContentType!.MediaType);
+        Assert.Contains($"comprobante-{receipt.OrderId}.pdf", purchasePdf.Content.Headers.ContentDisposition!.ToString());
+        Assert.True((await purchasePdf.Content.ReadAsByteArrayAsync()).AsSpan().StartsWith("%PDF-"u8));
+        SignIn(stranger.Id, "2");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(receiptPath)).StatusCode);
 
         var code = new { receipt.DeliveryCode, batchId = batch.Id };
         string history = $"{Orders}/batch/{batch.Id}/deliveries";

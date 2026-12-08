@@ -1,4 +1,4 @@
-﻿namespace Tequio.Domain.Dtos
+namespace Tequio.Domain.Dtos
 {
     /// <summary>
     /// Represents the verification result of a Stripe payment intent status.
@@ -9,6 +9,9 @@
         /// Unique identifier of the verified payment intent.
         /// </summary>
         public string PaymentIntentId { get; set; } = string.Empty;
+
+        /// <summary>Stripe reported a card decline on a still-cancellable intent.</summary>
+        public bool HasCardDecline { get; set; }
 
         /// <summary>Order reference assigned by the server when creating the intent.</summary>
         public string? OrderId { get; set; }

@@ -1,4 +1,4 @@
-﻿using ClosedXML.Excel;
+using ClosedXML.Excel;
 using Microsoft.Extensions.Logging;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -39,6 +39,28 @@ namespace Tequio.Infrastructure.Services
         {
             _reportRepository = reportRepository;
             _logger = logger;
+        }
+
+        /// <inheritdoc />
+        public async Task<GeneratedReportFileDto> GenerateBuyerReceiptAsync(int orderId, int buyerId, CancellationToken cancellationToken)
+        {
+            var receipt = await _reportRepository.GetBuyerReceiptAsync(orderId, buyerId, cancellationToken)
+                ?? throw new KeyNotFoundException("El comprobante no está disponible.");
+            var locale = CultureInfo.GetCultureInfo("es-MX");
+            var pdf = Document.Create(document => document.Page(page =>
+            {
+                page.Margin(36);
+                page.Header().Text("TEQUIO · Comprobante de compra").FontSize(20);
+                page.Content().Column(column =>
+                {
+                    column.Spacing(12);
+                    column.Item().Text($"Pedido {receipt.OrderId}");
+                    column.Item().Text(receipt.BatchName);
+                    column.Item().Text(receipt.TransactionDate.ToString("d", locale));
+                    column.Item().Text($"Total pagado: {receipt.TotalPaid.ToString("C", locale)} MXN");
+                });
+            })).GeneratePdf();
+            return new GeneratedReportFileDto { Content = pdf, ContentType = "application/pdf", FileName = $"comprobante-{orderId}.pdf" };
         }
 
         /// <inheritdoc />

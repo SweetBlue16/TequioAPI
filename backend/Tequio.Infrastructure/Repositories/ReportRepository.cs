@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +27,14 @@ namespace Tequio.Infrastructure.Repositories
         {
             _dbContext = dbContext;
             _logger = logger;
+        }
+
+        /// <inheritdoc />
+        public Task<BuyerReceiptData?> GetBuyerReceiptAsync(int orderId, int buyerId, CancellationToken cancellationToken)
+        {
+            return _dbContext.Database.SqlQuery<BuyerReceiptData>(
+                $"SELECT OrderId, BatchName, TotalPaid, TransactionDate FROM dbo.VW_EligibleBuyerReceipt WHERE OrderId={orderId} AND BuyerId={buyerId}")
+                .SingleOrDefaultAsync(cancellationToken);
         }
 
         /// <inheritdoc />

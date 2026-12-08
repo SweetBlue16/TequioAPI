@@ -5,6 +5,9 @@ namespace Tequio.Domain.Email;
 /// </summary>
 public sealed class SecurityCodeEmailRequest
 {
+    /// <summary>Identity whose verification code must still be current at delivery.</summary>
+    public int UserId { get; init; }
+
     /// <summary>
     /// Gets or sets the recipient email address.
     /// </summary>

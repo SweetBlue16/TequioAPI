@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Stripe;
 using Tequio.Domain.Constants;
@@ -155,6 +155,8 @@ namespace Tequio.Infrastructure.Services
                     PaymentIntentId = paymentIntent.Id,
                     Status = paymentIntent.Status,
                     IsSucceeded = isSucceeded,
+                    HasCardDecline = paymentIntent.Status == "requires_payment_method"
+                        && paymentIntent.LastPaymentError?.Type == "card_error",
                     OrderId = paymentIntent.Metadata?.GetValueOrDefault("orderId"),
                     BuyerId = paymentIntent.Metadata?.GetValueOrDefault("buyerId"),
                     FailureMessage = failureMessage
@@ -169,6 +171,22 @@ namespace Tequio.Infrastructure.Services
                     ex.StripeError?.Code);
 
                 throw new PaymentProcessingException(MapStripeErrorToUserMessage(ex), ex);
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> CancelDeclinedIntentAsync(string intentId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var intent = await _paymentIntentService.CancelAsync(intentId,
+                    requestOptions: new RequestOptions { IdempotencyKey = $"release-{intentId}" },
+                    cancellationToken: cancellationToken);
+                return intent.Id == intentId && intent.Status == "canceled";
+            }
+            catch (StripeException exception)
+            {
+                throw new PaymentProcessingException("No se pudo verificar la cancelación del pago.", exception);
             }
         }
 

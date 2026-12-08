@@ -22,6 +22,7 @@ namespace Tequio.Infrastructure.Helpers
                 50002 => new ArgumentException(ErrorMessages.EmailAlreadyRegistered),
                 50003 => new ArgumentException(ErrorMessages.OtpInvalid),
                 50004 => new ArgumentException(ErrorMessages.OtpExpired),
+                50026 => new VerificationAttemptsExhaustedException(ErrorMessages.OtpInvalid),
                 50005 => new ArgumentException(ErrorMessages.OtpInvalid),
                 50006 => new ArgumentException(ErrorMessages.NegativePageIndex),
                 50007 => new ArgumentException(ErrorMessages.InvalidPageSize),

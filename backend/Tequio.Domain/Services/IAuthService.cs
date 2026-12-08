@@ -233,6 +233,33 @@ public class AuthService : IAuthService
             throw new UnauthorizedAccessException(message);
         }
 
+        if (authData.RoleId == "4")
+        {
+            int userId = int.Parse(authData.UserId!, System.Globalization.CultureInfo.InvariantCulture);
+            if (request.ChallengeId is Guid challenge && request.VerificationCode is not null)
+            {
+                await _verificationCodeRepository.ValidateMasterChallengeAsync(userId, request.VerificationCode, challenge, cancellationToken);
+            }
+            else if (request.ChallengeId is null && request.VerificationCode is null)
+            {
+                var challengeId = Guid.NewGuid();
+                string code = _verificationCodeGenerator.GenerateCode();
+                using var notification = BeginNotificationTransaction();
+                await _verificationCodeRepository.SaveMasterChallengeAsync(userId, code, challengeId, cancellationToken);
+                await _emailService.SendSecurityCodeAsync(new SecurityCodeEmailRequest
+                {
+                    UserId = userId, RecipientEmail = request.Email, VerificationCode = code,
+                    Type = SecurityCodeEmailType.MasterLogin
+                }, cancellationToken);
+                notification.Complete();
+                throw new MasterLoginChallengeException(challengeId);
+            }
+            else
+            {
+                throw new ArgumentException(ErrorMessages.OtpInvalid);
+            }
+        }
+
         if (_logger.IsEnabled(LogLevel.Information))
         {
             _logger.LogInformation("Inicio de sesión exitoso y token generado para el usuario {UserId}.", authData.UserId);
@@ -429,6 +456,11 @@ public class AuthService : IAuthService
         }
     }
 
+    private static System.Transactions.TransactionScope BeginNotificationTransaction() =>
+        new(System.Transactions.TransactionScopeOption.Required,
+            new System.Transactions.TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
+            System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+
     private async Task GeneratePersistAndSendCodeAsync(
         int userId,
         string recipientEmail,
@@ -438,6 +470,7 @@ public class AuthService : IAuthService
     {
         string verificationCode = _verificationCodeGenerator.GenerateCode();
 
+        using var notification = BeginNotificationTransaction();
         await _verificationCodeRepository.SaveAsync(
             userId,
             verificationCode,
@@ -447,6 +480,7 @@ public class AuthService : IAuthService
         await _emailService.SendSecurityCodeAsync(
             new SecurityCodeEmailRequest
             {
+                UserId = userId,
                 RecipientEmail = recipientEmail,
                 RecipientName = recipientName,
                 VerificationCode = verificationCode,
@@ -456,9 +490,10 @@ public class AuthService : IAuthService
             },
             cancellationToken);
 
+        notification.Complete();
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("Código de seguridad enviado para {Purpose}.", type);
+            _logger.LogInformation("Código de seguridad registrado para {Purpose}.", type);
         }
     }
 }

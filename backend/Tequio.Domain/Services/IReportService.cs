@@ -1,4 +1,4 @@
-﻿using Tequio.Domain.Dtos;
+using Tequio.Domain.Dtos;
 
 namespace Tequio.Domain.Services
 {
@@ -7,6 +7,9 @@ namespace Tequio.Domain.Services
     /// </summary>
     public interface IReportService
     {
+        /// <summary>Retrieves a receipt for an eligible order owned by the authenticated buyer.</summary>
+        Task<GeneratedReportFileDto> GenerateBuyerReceiptAsync(int orderId, int buyerId, CancellationToken cancellationToken);
+
         /// <summary>
         /// Generates an Excel (.xlsx) delivery manifest for the specified batch.
         /// </summary>

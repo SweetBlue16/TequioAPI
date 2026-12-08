@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel.DataAnnotations;
 
 namespace Tequio.Domain.Dtos
@@ -8,6 +8,13 @@ namespace Tequio.Domain.Dtos
     /// </summary>
     public class LoginRequestDto
     {
+        /// <summary>Opaque identifier returned after the first master login step.</summary>
+        public Guid? ChallengeId { get; set; }
+
+        /// <summary>One-time code entered for this sign-in.</summary>
+        [RegularExpression(@"^[0-9]{6}$")]
+        public string? VerificationCode { get; set; }
+
         /// <summary>
         /// Gets or sets the registered email address of the account.
         /// </summary>

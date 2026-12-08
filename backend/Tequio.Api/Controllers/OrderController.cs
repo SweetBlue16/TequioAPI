@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tequio.Api.Extensions;
 using Tequio.Domain.Dtos;
@@ -83,6 +83,7 @@ namespace Tequio.Api.Controllers
         /// <param name="cancellationToken">Token used to cancel the asynchronous request.</param>
         /// <returns>No content response once the payment has been verified and recorded.</returns>
         [HttpPatch("{orderId:int}/confirm-payment")]
+        [ProducesResponseType(StatusCodes.Status410Gone)]
         [Authorize(Roles = "Buyer, Producer")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]

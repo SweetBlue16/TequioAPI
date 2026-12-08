@@ -1,0 +1,432 @@
+{
+  "info": {
+    "name": "TEQUIO · Dashboards y reportes",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Autenticación",
+      "item": [
+        {
+          "name": "Iniciar sesión A",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{emailA}}\",\"password\":\"{{password}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Autenticación A', () => { pm.response.to.have.status(200); const token = pm.response.json().token; pm.expect(token).to.be.a('string').and.not.empty; pm.collectionVariables.set('tokenA', token); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Iniciar sesión B",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{emailB}}\",\"password\":\"{{password}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Autenticación B', () => { pm.response.to.have.status(200); const token = pm.response.json().token; pm.expect(token).to.be.a('string').and.not.empty; pm.collectionVariables.set('tokenB', token); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Iniciar sesión Buyer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{emailBuyer}}\",\"password\":\"{{password}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Autenticación Buyer', () => { pm.response.to.have.status(200); const token = pm.response.json().token; pm.expect(token).to.be.a('string').and.not.empty; pm.collectionVariables.set('tokenBuyer', token); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Iniciar sesión Admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{emailAdmin}}\",\"password\":\"{{password}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Autenticación Admin', () => { pm.response.to.have.status(200); const token = pm.response.json().token; pm.expect(token).to.be.a('string').and.not.empty; pm.collectionVariables.set('tokenAdmin', token); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Métricas de productor",
+      "item": [
+        {
+          "name": "CP-DAS-01 Productor A",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/metrics/producer?startDate=2031-06-01&endDate=2031-06-30&producerId={{producerB}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-01 identidad y ventas aisladas', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.producerId).to.eql(Number(pm.environment.get('producerA')));",
+                  "  pm.expect(data.summary.confirmedRevenue).to.eql(20);",
+                  "  pm.expect(data.summary.soldPackageCount).to.eql(2);",
+                  "  pm.expect(data.summary.paidOrderCount).to.eql(1);",
+                  "  pm.expect(data.breakdown.filter(row => row.confirmedRevenue > 0).map(row => [row.periodYear,row.periodMonth,row.confirmedRevenue])).to.deep.eql([[2031,6,20]]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CP-DAS-01 Productor B",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              }
+            ],
+            "url": "{{baseUrl}}/metrics/producer?startDate=2031-06-01&endDate=2031-06-30&producerId={{producerA}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-01 identidad y ventas aisladas', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.producerId).to.eql(Number(pm.environment.get('producerB')));",
+                  "  pm.expect(data.summary.confirmedRevenue).to.eql(75);",
+                  "  pm.expect(data.summary.soldPackageCount).to.eql(3);",
+                  "  pm.expect(data.summary.paidOrderCount).to.eql(1);",
+                  "  pm.expect(data.breakdown.filter(row => row.confirmedRevenue > 0).map(row => [row.periodYear,row.periodMonth,row.confirmedRevenue])).to.deep.eql([[2031,6,75]]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CP-DAS-01 Periodo vacío",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/metrics/producer?startDate=1980-01-01&endDate=1980-01-31"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-01 periodo vacío', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().summary.paidOrderCount).to.eql(0); pm.expect(pm.response.json().breakdown).to.deep.eql([]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Administración",
+      "item": [
+        {
+          "name": "CP-DAS-02 Métricas globales",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/metrics/admin?startDate=2031-06-01&endDate=2031-06-30"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-02 ventas globales de ambos productores', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.summary.confirmedTransactionVolume).to.eql(95);",
+                  "  pm.expect(data.summary.paidOrderCount).to.eql(2);",
+                  "  pm.expect(data.summary.soldPackageCount).to.eql(5);",
+                  "  pm.expect(data.breakdown.reduce((sum,row) => sum+row.confirmedTransactionVolume,0)).to.eql(95);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Autorización",
+      "item": [
+        {
+          "name": "CP-DAS-03 Comprador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBuyer}}"
+              }
+            ],
+            "url": "{{baseUrl}}/metrics/admin"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-03 Comprador', () => { pm.response.to.have.status(403); pm.expect(pm.response.text()).not.to.include('confirmedTransactionVolume'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CP-DAS-03 Productor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/metrics/admin"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-03 Productor', () => { pm.response.to.have.status(403); pm.expect(pm.response.text()).not.to.include('confirmedTransactionVolume'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CP-DAS-03 Anónimo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/metrics/admin"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-03 Anónimo', () => { pm.response.to.have.status(401); pm.expect(pm.response.text()).not.to.include('confirmedTransactionVolume'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CP-DAS-03 Inválido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid-test-token"
+              }
+            ],
+            "url": "{{baseUrl}}/metrics/admin"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-03 Inválido', () => { pm.response.to.have.status(401); pm.expect(pm.response.text()).not.to.include('confirmedTransactionVolume'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Manifiestos",
+      "item": [
+        {
+          "name": "CP-DAS-04 Descargar XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/manifest/{{batchA}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-04 archivo descargable', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');",
+                  "  pm.expect(pm.response.headers.get('Content-Disposition')).to.match(/attachment;.*filename.*\\.xlsx/i);",
+                  "  pm.expect(Array.from(pm.response.stream.slice(0,4))).to.deep.eql([80,75,3,4]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CP-DAS-04 Acceso denegado B",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/manifest/{{batchA}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-04 autorización', () => { pm.response.to.have.status(403); pm.expect(pm.response.headers.has('Content-Disposition')).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CP-DAS-04 Acceso denegado Buyer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBuyer}}"
+              }
+            ],
+            "url": "{{baseUrl}}/reports/manifest/{{batchA}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CP-DAS-04 autorización', () => { pm.response.to.have.status(403); pm.expect(pm.response.headers.has('Content-Disposition')).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

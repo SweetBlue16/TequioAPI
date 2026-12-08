@@ -175,6 +175,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         {
             OnTokenValidated = context =>
             {
+                if (context.Principal?.IsInRole("MasterAdmin") == true &&
+                    !context.Principal.HasClaim("master_2fa", "true"))
+                {
+                    context.Fail("Vuelve a ingresar con el segundo factor.");
+                }
+
                 if (context.Principal?.IsInRole("Admin") == true &&
                     context.Principal.FindFirst("admin_authorized")?.Value != "true")
                 {
@@ -213,6 +219,8 @@ builder.Services.AddScoped<IProductRepository, ProductRepository>();
 builder.Services.AddScoped<IDeliveryPointRepository, DeliveryPointRepository>();
 builder.Services.AddScoped<IDeliveryPointService, DeliveryPointService>();
 builder.Services.AddScoped<DataSeeder>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHostedService<Tequio.Api.Workers.BatchClosingWorker>();
 builder.Services.AddScoped<IBatchRepository, BatchRepository>();
 builder.Services.AddScoped<IBatchService, BatchService>();
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
@@ -225,7 +233,11 @@ builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddSingleton<IVerificationCodeGenerator, VerificationCodeGenerator>();
 builder.Services.AddSingleton<IEmailTemplateProvider, EmailTemplateProvider>();
 builder.Services.AddSingleton<ISmtpClientFactory, SmtpClientFactory>();
-builder.Services.AddTransient<IEmailService, EmailService>();
+builder.Services.AddDataProtection();
+builder.Services.AddKeyedTransient<IEmailService, EmailService>("smtp");
+builder.Services.AddScoped<IEmailService, Tequio.Api.Workers.EmailOutbox>();
+builder.Services.AddScoped<Tequio.Api.Workers.EmailDispatcher>();
+builder.Services.AddHostedService<Tequio.Api.Workers.EmailOutboxWorker>();
 
 var app = builder.Build();
 

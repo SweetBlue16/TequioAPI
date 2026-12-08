@@ -1,10 +1,13 @@
-﻿namespace Tequio.Domain.Dtos
+namespace Tequio.Domain.Dtos
 {
     /// <summary>
     /// Represents an order and its receipt information in the buyer's purchase history.
     /// </summary>
     public class BuyerOrderHistoryDto
     {
+        /// <summary>Whether the confirmed campaign and settled payment allow PDF download.</summary>
+        public bool ReceiptAvailable { get; set; }
+
         /// <summary>
         /// Unique identifier of the order.
         /// </summary>

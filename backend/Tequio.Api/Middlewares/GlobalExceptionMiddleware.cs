@@ -51,6 +51,10 @@ namespace Tequio.Api.Middlewares
             {
                 await _next(context);
             }
+            catch (VerificationAttemptsExhaustedException ex)
+            {
+                await HandleExceptionAsync(context, HttpStatusCode.UnprocessableEntity, ex.Message);
+            }
             catch (VerificationCodeRateLimitException ex)
             {
                 context.Response.Headers.RetryAfter = ex.RetryAfterSeconds.ToString();
@@ -73,6 +77,10 @@ namespace Tequio.Api.Middlewares
             {
                 _logger.LogWarning(ex, "Conflicto en orden o entrega: {Message}", ex.Message);
                 await HandleExceptionAsync(context, HttpStatusCode.Conflict, ex.Message);
+            }
+            catch (ReservationReleasedException ex)
+            {
+                await HandleExceptionAsync(context, HttpStatusCode.Gone, ex.Message);
             }
             catch (OrderPaymentFailedException ex)
             {

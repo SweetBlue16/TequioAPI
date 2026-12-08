@@ -1,4 +1,4 @@
-﻿using Tequio.Domain.Dtos;
+using Tequio.Domain.Dtos;
 
 namespace Tequio.Domain.Services
 {
@@ -30,5 +30,7 @@ namespace Tequio.Domain.Services
         Task<PaymentConfirmationResultDto> ConfirmPaymentStatusAsync(
             string paymentIntentId,
             CancellationToken cancellationToken = default);
+        /// <summary>Cancels a declined intent before any reservation can be released.</summary>
+        Task<bool> CancelDeclinedIntentAsync(string intentId, CancellationToken cancellationToken);
     }
 }

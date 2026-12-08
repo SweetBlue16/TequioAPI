@@ -34,4 +34,10 @@ public interface IVerificationCodeRepository
         string verificationCode,
         SecurityCodeEmailType type,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Creates a rate-limited challenge after verifying master administrator credentials.</summary>
+    Task SaveMasterChallengeAsync(int userId, string code, Guid challengeId, CancellationToken cancellationToken);
+
+    /// <summary>Consumes one attempt against the challenge bound to this sign-in.</summary>
+    Task ValidateMasterChallengeAsync(int userId, string code, Guid challengeId, CancellationToken cancellationToken);
 }

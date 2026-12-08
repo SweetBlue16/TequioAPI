@@ -98,7 +98,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                 ("Tu código para recuperar tu cuenta de Tequio", "Recuperación de cuenta", "código para recuperar tu cuenta"),
             SecurityCodeEmailType.AdminAuthorization =>
                 ("Tu código de autorización de Tequio", "Autorización administrativa", "código de autorización"),
-            SecurityCodeEmailType.TwoFactorAuthentication =>
+            SecurityCodeEmailType.TwoFactorAuthentication or SecurityCodeEmailType.MasterLogin =>
                 ("Tu código de seguridad de Tequio", "Código de seguridad", "código de seguridad"),
             _ => throw new ArgumentOutOfRangeException(nameof(request), ErrorMessages.InvalidEmailType)
         };
@@ -147,7 +147,7 @@ public sealed class EmailTemplateProvider : IEmailTemplateProvider
                 ("Your code to recover your Tequio account", "Account recovery", "account recovery code"),
             SecurityCodeEmailType.AdminAuthorization =>
                 ("Your Tequio authorization code", "Admin authorization", "authorization code"),
-            SecurityCodeEmailType.TwoFactorAuthentication =>
+            SecurityCodeEmailType.TwoFactorAuthentication or SecurityCodeEmailType.MasterLogin =>
                 ("Your Tequio security code", "Security code", "security code"),
             _ => throw new ArgumentOutOfRangeException(nameof(request), ErrorMessages.InvalidEmailType)
         };

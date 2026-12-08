@@ -183,6 +183,21 @@ public sealed class DeliveryPointSqlTest
             await using var cancel = new SqlCommand($"UPDATE dbo.Batch SET Status=N'Cancelled' WHERE Id={batchId}; " +
                 $"EXEC dbo.USP_SetDeliveryPointStatus @id={pointId}, @isActive=0;", connection);
             await cancel.ExecuteNonQueryAsync();
+            await using var history = new SqlCommand(
+                "SELECT COUNT(*) FROM dbo.Batch b JOIN dbo.DeliveryPoint d ON d.Id=b.DeliveryPointId " +
+                "WHERE b.Id=@batch AND d.Id=@point AND b.Status=N'Cancelled' AND d.IsActive=0", connection);
+            history.Parameters.AddWithValue("@batch", batchId);
+            history.Parameters.AddWithValue("@point", pointId);
+            Assert.Equal(1, Convert.ToInt32(await history.ExecuteScalarAsync()));
+
+            await using var publish = new SqlCommand(
+                "INSERT dbo.Batch (BaseProductId,ProducerId,DeliveryPointId,BatchName,Description,MinimumGoal,Deadline,Status) " +
+                "SELECT BaseProductId,ProducerId,DeliveryPointId,@name,Description,MinimumGoal,Deadline,N'Active' " +
+                "FROM dbo.Batch WHERE Id=@batch", connection);
+            publish.Parameters.AddWithValue("@batch", batchId);
+            publish.Parameters.AddWithValue("@name", run + "_new");
+            var unavailable = await Assert.ThrowsAsync<SqlException>(() => publish.ExecuteNonQueryAsync());
+            Assert.Equal(50103, unavailable.Number);
             await using var revive = new SqlCommand($"UPDATE dbo.Batch SET Status=N'Active' WHERE Id={batchId}", connection);
             var blocked = await Assert.ThrowsAsync<SqlException>(() => revive.ExecuteNonQueryAsync());
             Assert.Equal(50103, blocked.Number);
