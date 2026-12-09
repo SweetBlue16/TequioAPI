@@ -83,14 +83,19 @@ namespace Tequio.Domain.Services
 
         private static bool IsSupportedImage(ReadOnlySpan<byte> header, string extension)
         {
-            return extension.ToLowerInvariant() switch
+            bool hasAllowedExtension = extension.ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp";
+            if (!hasAllowedExtension)
             {
-                ".jpg" or ".jpeg" => header.StartsWith(JpegSignature),
-                ".png" => header.StartsWith(PngSignature),
-                ".webp" => header.Length >= ImageHeaderSize && header.StartsWith("RIFF"u8)
-                    && header[8..].StartsWith("WEBP"u8),
-                _ => false,
-            };
+                return false;
+            }
+
+            bool isJpeg = header.StartsWith(JpegSignature);
+            bool isPng = header.StartsWith(PngSignature);
+            bool isWebp = header.Length >= ImageHeaderSize
+                && header.StartsWith("RIFF"u8)
+                && header[8..].StartsWith("WEBP"u8);
+
+            return isJpeg || isPng || isWebp;
         }
     }
 }
