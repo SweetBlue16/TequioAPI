@@ -1,8 +1,8 @@
 /*
 ===============================================================================
 Purpose:
-    Retrieves a buyer's complete order history across two result sets:
-    1) order headers enriched with batch, base product, producer name, and
+    Retrieves a buyer's confirmed purchase order history across two result sets:
+    1) paid order headers enriched with batch, base product, producer name, and
     delivery point address; 2) package line items with computed subtotals.
 
 Author:
@@ -12,10 +12,14 @@ Parameters:
     @buyerId : Unique identifier of the buyer requesting their order history.
 
 Business Rules Applied:
-    - Rejects null or non-positive @buyerId values with error 50315.
-    - Applies COLLATE DATABASE_DEFAULT across string concatenations to avoid
+- Uses READ UNCOMMITTED isolation so order history queries do not block
+      active checkout or delivery validation transactions.
+- Rejects null or non-positive @buyerId values with error 50315.
+- Excludes unpaid, pending, or failed payment attempts so only confirmed
+      purchases appear in buyer purchase history.
+- Applies COLLATE DATABASE_DEFAULT across string concatenations to avoid
       collation conflicts between dbo.DeliveryPoint.City and database defaults.
-    - Orders headers by TransactionDate descending (with Id descending as
+- Orders headers by TransactionDate descending (with Id descending as
       tie-breaker) and line items grouped by OrderId descending, Id ascending.
 ===============================================================================
 */
@@ -34,6 +38,7 @@ CREATE OR ALTER PROCEDURE dbo.USP_GetOrdersByBuyer
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 
     IF @buyerId IS NULL
         OR @buyerId <= 0
@@ -45,6 +50,7 @@ BEGIN
         o.Id AS OrderId,
         o.BatchId,
         b.BatchName,
+        b.Status AS BatchStatus,
         bp.Name AS BaseProductName,
         LTRIM(RTRIM(CONCAT(
             u.FirstName COLLATE DATABASE_DEFAULT,
@@ -80,6 +86,14 @@ BEGIN
     INNER JOIN dbo.DeliveryPoint AS dp
         ON dp.Id = b.DeliveryPointId
     WHERE o.BuyerId = @buyerId
+        AND UPPER(LTRIM(RTRIM(o.PaymentStatus))) IN (
+            N'PAID',
+            N'PAGADO',
+            N'COMPLETED',
+            N'COMPLETADO',
+            N'CONFIRMED',
+            N'CONFIRMADO'
+        )
     ORDER BY
         o.TransactionDate DESC,
         o.Id DESC;
@@ -98,6 +112,14 @@ BEGIN
     INNER JOIN dbo.Package AS p
         ON p.Id = od.PackageId
     WHERE o.BuyerId = @buyerId
+        AND UPPER(LTRIM(RTRIM(o.PaymentStatus))) IN (
+            N'PAID',
+            N'PAGADO',
+            N'COMPLETED',
+            N'COMPLETADO',
+            N'CONFIRMED',
+            N'CONFIRMADO'
+        )
     ORDER BY
         od.OrderId DESC,
         od.Id ASC;

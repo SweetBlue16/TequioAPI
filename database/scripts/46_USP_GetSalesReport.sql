@@ -1,9 +1,9 @@
 /*
 ===============================================================================
 Purpose:
-    Retrieves filtered sales order history isolated by producer (or globally
-    for administrators) formatted with standardized order folios and full
-    participant names to feed PDF sales report generation.
+    Retrieves filtered confirmed sales order history isolated by producer (or
+    globally for administrators) formatted with standardized order folios and
+    full participant names to feed PDF sales report generation.
 
 Author:
     Tequio Backend Team
@@ -16,12 +16,14 @@ Parameters:
                   to 1 (defaults to 0).
 
 Business Rules Applied:
-    - Uses READ UNCOMMITTED isolation so report generation does not contend
+- Uses READ UNCOMMITTED isolation so report generation does not contend
       with active checkout transactions.
-    - Rejects inverted date ranges (error 50702) and requires a positive
+- Rejects inverted date ranges (error 50702) and requires a positive
       @producerId for non-admin callers (error 50701) to prevent cross-producer
       data leakage.
-    - Formats order folios (ORD-000000) and participant full names using
+- Includes only orders with confirmed payment status so failed or abandoned
+      payment intents do not inflate sold packages or revenue totals.
+- Formats order folios (ORD-000000) and participant full names using
       COLLATE DATABASE_DEFAULT, orders rows by TransactionDate descending, and
       uses OPTION (RECOMPILE) for optional date/scope filters.
 ===============================================================================
@@ -124,6 +126,14 @@ BEGIN
         WHERE od.OrderId = o.Id
     ) AS odSum
     WHERE (ISNULL(@isAdmin, 0) = 1 OR b.ProducerId = @producerId)
+        AND UPPER(LTRIM(RTRIM(o.PaymentStatus))) IN (
+            N'PAID',
+            N'PAGADO',
+            N'COMPLETED',
+            N'COMPLETADO',
+            N'CONFIRMED',
+            N'CONFIRMADO'
+        )
         AND (@startDate IS NULL OR o.TransactionDate >= @startDate)
         AND (@endDate IS NULL OR o.TransactionDate <= @endDate)
     ORDER BY
